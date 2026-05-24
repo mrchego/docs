@@ -1,0 +1,21 @@
+i want to be able to to create strong fast backend which uses ->  GraphQL,  Python/Django,  PostgreSQL, Headless Architecture, Microservices, Asynchronous Processing, Multi-channel & Multi-currency, Webhooks, Caching, Efficient Indexing, Small Payload, Dockerized -> for the backend i use django -> cookie cutter django, i know how to implement docker -> i am learng through git hub Saleor project most of this item the reason why i chose Saleor is because -> Saleor is a high-performance, headless e-commerce platform built for developers who prioritize scalability and clean architecture. 
+Core Technical Pillars
+GraphQL-First: Every action is a GraphQL mutation or query.
+Python/Django: Uses a robust, mature ecosystem for logic.
+PostgreSQL: Relies on a powerful relational database for data integrity.
+Open Source: Highly customizable and transparent codebase. 
+What Makes It a Strong Backend?
+Headless Architecture: Decouples the backend from the frontend.
+Microservices Ready: Built to work with modern cloud infrastructure.
+App System: Uses webhooks and sidecars instead of heavy plugins.
+Asynchronous Processing: Heavy tasks run via Celery and Redis. 
+Key Features for Flexibility
+Multi-channel & Multi-currency: Sell across different regions effortlessly.
+Dynamic Attributes: Define custom product data without database migrations.
+Granular Permissions: Fine-grained control over API access.
+Webhooks: Trigger external services (Lambda, Vercel) on specific events. 
+Performance & Speed Tools
+Caching: Integrated support for Redis to speed up queries.
+Efficient Indexing: Optimized PostgreSQL schemas for fast searching.
+Small Payload: GraphQL ensures you only fetch the data you need.
+Dockerized: Quick deployment and consistent environments.   -> it will teach me all this but the thing is Saleor has many folders which contain many subfolders which has many files -> before i learn all files it will really take a long time -> i have been given my firt official work project with a timeline of 1 month the project is creating (a restaurant inventory system which tracks expenses and usages of those expences (like for example  the owner purchased 20lts of cooking oil the owner want to track how the ccoking oil is being used and gets a notification when the oil is almost finished so he can bye anew item this is the basic idea of the system but it will capture all bought items and usage )) in that one month time line i need to learn about   GraphQL,  Python/Django,  PostgreSQL, Headless Architecture, Microservices, Asynchronous Processing, Multi-channel & Multi-currency, Webhooks, Caching, Efficient Indexing, Small Payload, Dockerized, permissions , roles and the work project should be complete at that time -> how will i mange to learn and use what i have learned to implement in the work project

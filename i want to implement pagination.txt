@@ -1,0 +1,1179 @@
+i want to implement pagination from the backend to the frontend the maximum sent data should be 50 per request backend -> Implementing server-side pagination involves coordinating data fetching on the Next.js frontend with the pagination logic provided by your Django backend API. The shadcn/ui data-table and pagination components are built on top of the TanStack Table library and are designed to handle this workflow seamlessly. Backend (Django REST Framework) Configure Pagination Style: Use a pagination class in your Django views. The PageNumberPagination style is a common choice for this, returning the total count, next/previous page URLs, and results. Example configuration in settings.py -> REST_FRAMEWORK = { 'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination', 'PAGE_SIZE': 10 } ->departments model.py -> from django.db import models # Create your models here. from django.db import models from django.conf import settings from django.utils.text import slugify class Department(models.Model): organization = models.ForeignKey( "organizations.Organization", on_delete=models.CASCADE, related_name="departments", ) name = models.CharField(max_length=50) slug = models.SlugField(blank=True, null=True) note = models.CharField(max_length=255, blank=True, null=True) status = models.BooleanField(default=True) created_by = models.ForeignKey( settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="departments_created", ) created_at = models.DateTimeField(auto_now_add=True) updated_at = models.DateTimeField(auto_now=True) class Meta: unique_together = [ ("organization", "name"), ("organization", "slug"), ] permissions = [ ("can_view_department", "Can view department"), ("can_single_view_department", "Can single view department"), ("can_paginate_department", "Can paginate department"), ("can_post_department", "Can post department"), ("can_update_department", "Can update department"), ("can_delete_department", "Can delete department"), ("can_export_department", "Can export department"), ("can_print_department", "Can print department"), ("can_share_department", "Can share department"), ("can_bulk_delete_department", "Can bulk delete department"), ("can_bulk_export_department", "Can bulk export department"), ("can_bulk_print_department", "Can bulk print department"), ("can_bulk_share_department", "Can bulk share department"), ] def save(self, *args, **kwargs): if not self.slug and self.name: base_slug = slugify(self.name) slug = base_slug num = 1 while Department.objects.filter(slug=slug).exists(): slug = f"{base_slug}-{num}" num += 1 self.slug = slug super().save(*args, **kwargs) def __str__(self): return f"{self.name} ({self.organization.name})" def as_dict(self): return { "id": self.id, # type: ignore "name": self.name, "slug": self.slug, "note": self.note or "", "status": self.status, "created_by_name": ( f"{self.created_by.first_name} {self.created_by.last_name}" if self.created_by else None ), } -> forms.py -> # departments/forms.py - UPDATED from django import forms from .models import Department from organizations.models import Organization class DepartmentCreateForm(forms.ModelForm): class Meta: model = Department fields = ["name", "note", "status"] def __init__(self, *args, **kwargs): """ We pass both user & organization from the view. """ self.user = kwargs.pop("user", None) self.organization = kwargs.pop("organization", None) super().__init__(*args, **kwargs) # Add custom attributes if needed self.fields['name'].widget.attrs.update({'placeholder': 'Enter department name'}) self.fields['note'].widget.attrs.update({'placeholder': 'Optional notes', 'rows': 3}) self.fields['status'].initial = True def clean_name(self): name = self.cleaned_data.get("name") if not name: raise forms.ValidationError("Department name is required.") if not self.organization: raise forms.ValidationError("No organization context found.") # Check if organization is an object or ID if isinstance(self.organization, (int, str)): try: org = Organization.objects.get(id=self.organization) except Organization.DoesNotExist: raise forms.ValidationError("Organization not found.") else: org = self.organization # Unique name check within same organization if Department.objects.filter( name=name.strip(), organization=org ).exists(): raise forms.ValidationError( f"A department named '{name}' already exists in your organization." ) return name.strip() def save(self, commit=True): """ Assign organization & creator before saving. """ department = super().save(commit=False) if not self.organization: raise ValueError("Organization is required to create a department.") # Handle organization if it's an ID if isinstance(self.organization, (int, str)): department.organization_id = self.organization else: department.organization = self.organization department.created_by = self.user if commit: department.save() return department -> pagination.py -> # departments/pagination.py from ninja.pagination import PageNumberPagination from typing import Any, Dict, List class CustomPagination(PageNumberPagination): page_size = 50 # Maximum 50 per request page_size_query_param = "page_size" max_page_size = 50 # Ensure max is 50 ordering = "id" # Default ordering class Input(PageNumberPagination.Input): page: int = 1 page_size: int = 50 search: str = None # type: ignore status: str = None # type: ignore sort_by: str = "id" sort_order: str = "asc" class Output(PageNumberPagination.Output): count: int items: List[Any] page: int page_size: int total_pages: int previous: str = None # type: ignore next: str = None # type: ignore -> schemas.py -> from ninja import Schema from typing import List, Optional, Any from datetime import datetime # ----------------------------- # Create / Input Schemas # ----------------------------- class DepartmentCreateSchema(Schema): name: str note: Optional[str] = None status: Optional[bool] = True # ----------------------------- # Error Department Schemas # ----------------------------- class ErrorDepartmentSchema(Schema): name: Optional[List[Any]] = None note: Optional[List[Any]] = None status: Optional[List[Any]] = None non_field_errors: Optional[List[Any]] = None # ----------------------------- # Update / Input Schemas # ----------------------------- class DepartmentUpdateSchema(Schema): name: Optional[str] = None note: Optional[str] = None status: Optional[bool] = None # ----------------------------- # Output / Response Schemas # ----------------------------- class DepartmentListSchema(Schema): id: int name: str slug: str note: Optional[str] = "" status: bool created_by_name: Optional[str] created_at: datetime updated_at: datetime organization_id: Optional[int] = None organization_name: Optional[str] = None class DepartmentDetailSchema(Schema): id: int name: str slug: str note: Optional[str] = "" status: bool created_by_name: Optional[str] created_at: datetime updated_at: datetime organization_id: Optional[int] = None organization_name: Optional[str] = None # ----------------------------- # Bulk Operations # ----------------------------- class DepartmentBulkDeleteSchema(Schema): ids: List[int] class DepartmentBulkExportSchema(Schema): ids: List[int] class DepartmentBulkShareSchema(Schema): email: str department_ids: List[int] class BulkDepartmentPrintSchema(Schema): department_ids: List[int] # ----------------------------- # Share Department # ----------------------------- class ShareDepartmentSchema(Schema): email: str class ErrorMessage(Schema): success: bool = False error: str class SuccessMessage(Schema): success: bool = True message: str class DepartmentFilterSchema(Schema): search: Optional[str] = None status: Optional[bool] = None sort_by: Optional[str] = "id" sort_order: Optional[str] = "asc" -> api.py -> from ninja_extra import ( api_controller, http_get, http_post, http_put, http_delete, paginate, ) from ninja.pagination import paginate, PaginationBase from typing import List, cast from django.shortcuts import get_object_or_404 from departments.forms import DepartmentCreateForm from organizations.models import Organization from possystem.core.permissions import HasAppPermission from .schemas import ( BulkDepartmentPrintSchema, DepartmentBulkShareSchema, DepartmentCreateSchema, DepartmentUpdateSchema, DepartmentListSchema, DepartmentDetailSchema, DepartmentBulkDeleteSchema, DepartmentFilterSchema, ErrorDepartmentSchema, ErrorMessage, ShareDepartmentSchema, SuccessMessage, ) from .models import Department import helpers from ninja_extra.permissions import IsAuthenticated from django.http import HttpResponse import csv from .pagination import CustomPagination from django.core.mail import send_mail from ninja.errors import HttpError from django.db.models import Q @api_controller("/departments", tags=["Departments"]) class DepartmentController: @http_get( "/organizations/{org_id}/paginated", response=List[DepartmentListSchema], permissions=[ IsAuthenticated(), HasAppPermission("departments.can_paginate_department"), ], auth=helpers.api_auth_user_required, ) @paginate(CustomPagination) def get_paginated_departments( self, request, org_id: int, filters: DepartmentFilterSchema = None, # type: ignore ): """ Server-side paginated departments with filtering """ # Check organization access org = ( request.user.organization_memberships.filter( organization_id=org_id, is_active=True ) .values_list("organization", flat=True) .first() ) if not org: raise HttpError(403, "You do not belong to this organization.") # Base queryset qs = Department.objects.filter(organization=org).select_related( "created_by", "organization" ) # Apply filters if provided if filters: # Search filter if filters.search: qs = qs.filter( Q(name__icontains=filters.search) | Q(note__icontains=filters.search) | Q(slug__icontains=filters.search) ) # Status filter if filters.status is not None: qs = qs.filter(status=filters.status) # Sorting sort_field = filters.sort_by if hasattr(Department, filters.sort_by) else "id" # type: ignore if filters.sort_order == "desc": sort_field = f"-{sort_field}" qs = qs.order_by(sort_field) else: qs = qs.order_by("id") # Transform to schema return [ DepartmentListSchema( id=dept.id, # type: ignore name=dept.name, slug=dept.slug or "", note=dept.note or "", status=dept.status, created_by_name=dept.created_by.name if dept.created_by else None, created_at=dept.created_at, updated_at=dept.updated_at, organization_id=dept.organization.id, organization_name=dept.organization.name, ) for dept in qs ] # Keep your existing endpoints but add a simpler non-paginated version @http_get( "/organizations/{org_id}/list", response=list[DepartmentListSchema], auth=helpers.api_auth_user_required, permissions=[ IsAuthenticated(), HasAppPermission("departments.can_view_department"), ], ) def list_organization_departments(self, request, org_id: int): """Simple list without pagination (for smaller datasets)""" org = ( request.user.organization_memberships.filter( organization_id=org_id, is_active=True ) .values_list("organization", flat=True) .first() ) if not org: raise HttpError(403, "You do not belong to this organization.") departments = Department.objects.filter(organization=org) results = [] for dept in departments.select_related("organization", "created_by"): results.append( DepartmentListSchema( id=dept.id, # type: ignore name=dept.name, slug=dept.slug or "", note=dept.note or "", status=dept.status, created_by_name=dept.created_by.name if dept.created_by else None, created_at=dept.created_at, updated_at=dept.updated_at, organization_id=dept.organization.id, organization_name=dept.organization.name, ) ) return results # departments/api.py - CLEANED UP VERSION @http_post( "/organizations/{org_id}/departments/post", permissions=[ IsAuthenticated(), HasAppPermission("departments.can_post_department"), ], response={ 200: DepartmentDetailSchema, 400: ErrorDepartmentSchema, 403: ErrorMessage, }, auth=helpers.api_auth_user_required, ) def create_department(self, request, org_id: int, data: DepartmentCreateSchema): """Create a new department in the specified organization""" user = request.user # Get user's active membership for this organization org_membership = ( user.organization_memberships.filter(organization_id=org_id, is_active=True) .select_related("organization") .first() ) if not org_membership: raise HttpError( 403, "You do not belong to this organization or your membership is inactive.", ) organization = org_membership.organization # Initialize form with data, user, and organization form_data = data.dict() form = DepartmentCreateForm(form_data, user=user, organization=organization) if form.is_valid(): department = form.save() # Build response response_data = { "id": department.id, "name": department.name, "slug": department.slug, "note": department.note or "", "status": department.status, "created_by_name": ( department.created_by.name if department.created_by else None ), "created_at": department.created_at, "updated_at": department.updated_at, "organization_id": department.organization.id, "organization_name": department.organization.name, } return response_data else: # Format errors for the ErrorDepartmentSchema errors_dict = {} for field, error_list in form.errors.items(): errors_dict[field] = [str(err) for err in error_list] # Handle non-field errors if form.non_field_errors(): errors_dict["non_field_errors"] = [ str(err) for err in form.non_field_errors() ] return 400, errors_dict @http_get( "/organizations/{org_id}/departments/{dept_id}", permissions=[ IsAuthenticated(), HasAppPermission( "departments.can_single_view_department" ), # Or single_view_department ], response=DepartmentDetailSchema, auth=helpers.api_auth_user_required, ) def get_department(request, org_id: int, dept_id: int): org = ( request.user.organization_memberships.filter( # type: ignore organization_id=org_id, is_active=True ) .values_list("organization", flat=True) .first() ) if not org: raise HttpError(403, "You do not belong to this organization.") dept = get_object_or_404(Department, id=dept_id, organization=org) return DepartmentDetailSchema( id=dept.id, # type: ignore name=dept.name, slug=dept.slug, # type: ignore note=dept.note or "", status=dept.status, created_by_name=( f"{dept.created_by.first_name} {dept.created_by.last_name}" if dept.created_by else None ), created_at=dept.created_at, updated_at=dept.updated_at, organization_id=org.id, # type: ignore organization_name=org.name, ) -> frontend -> fetcher.ts -> // lib/fetcher.ts export interface FetchError<T = unknown> extends Error { info?: T; status?: number; } export interface PaginatedResponse<T> { count: number; items: T[]; page: number; page_size: number; total_pages: number; previous: string | null; next: string | null; } export const fetcher = async <T>(url: string): Promise<T> => { const res = await fetch(url); if (!res.ok) { const error: FetchError = new Error(Error ${res.status}); try { error.info = await res.json(); } catch { error.info = { message: "Failed to parse error response" }; } error.status = res.status; throw error; } return (await res.json()) as T; }; // New paginated fetcher export const paginatedFetcher = async <T>( url: string, page: number = 1, pageSize: number = 50, filters?: { search?: string; status?: string; sort_by?: string; sort_order?: string; } ): Promise<PaginatedResponse<T>> => { const params = new URLSearchParams({ page: page.toString(), page_size: pageSize.toString(), }); if (filters?.search) params.append('search', filters.search); if (filters?.status) params.append('status', filters.status); if (filters?.sort_by) params.append('sort_by', filters.sort_by); if (filters?.sort_order) params.append('sort_order', filters.sort_order); const fullUrl = ${url}?${params.toString()}; return fetcher<PaginatedResponse<T>>(fullUrl); }; -> api-client.ts -> // lib/api-client.ts export interface PaginatedResponse<T> { count: number; items: T[]; page: number; page_size: number; total_pages: number; previous: string | null; next: string | null; } export interface ApiResponse<T> { success: boolean; message: string; data: T[]; pagination?: PaginatedResponse<T>; } export interface Department { id: number; name: string; slug?: string; note?: string; status: boolean; created_by_name?: string; created_at: string; updated_at: string; organization_id?: number; organization_name?: string; } // Enhanced paginated fetcher export async function paginatedFetcher<T>( url: string, options: { page?: number; page_size?: number; search?: string; status?: string; sort_by?: string; sort_order?: string; } = {} ): Promise<PaginatedResponse<T>> { const queryParams = new URLSearchParams(); // Required pagination params const page = options.page || 1; const pageSize = Math.min(options.page_size || 50, 50); // Max 50 queryParams.append('page', page.toString()); queryParams.append('page_size', pageSize.toString()); // Optional filters if (options.search) queryParams.append('search', options.search); if (options.status) queryParams.append('status', options.status); if (options.sort_by) queryParams.append('sort_by', options.sort_by); if (options.sort_order) queryParams.append('sort_order', options.sort_order); const queryString = queryParams.toString(); const fullUrl = queryString ? ${url}?${queryString} : url; const res = await fetch(fullUrl, { credentials: 'include', }); if (!res.ok) { if (res.status === 401) { throw new Error('Unauthorized'); } if (res.status === 403) { throw new Error('Forbidden'); } if (res.status === 404) { throw new Error('Not found'); } throw new Error(Failed to fetch: ${res.statusText}); } return await res.json(); } ->usePaginatedData -> import { useState, useEffect, useCallback } from 'react'; import { PaginatedResponse } from '@/lib/api-client'; interface UsePaginatedDataOptions<T> { initialPage?: number; pageSize?: number; initialFilters?: Record<string, any>; fetchFunction: (page: number, filters?: any) => Promise<PaginatedResponse<T>>; } export function usePaginatedData<T>({ initialPage = 1, pageSize = 50, initialFilters = {}, fetchFunction, }: UsePaginatedDataOptions<T>) { const [data, setData] = useState<T[]>([]); const [loading, setLoading] = useState(false); const [error, setError] = useState<string | null>(null); const [page, setPage] = useState(initialPage); const [totalPages, setTotalPages] = useState(0); const [totalItems, setTotalItems] = useState(0); const [filters, setFilters] = useState(initialFilters); const fetchData = useCallback(async (pageNum: number, currentFilters = filters) => { setLoading(true); setError(null); try { const result = await fetchFunction(pageNum, { ...currentFilters, page_size: pageSize, }); setData(result.items); setTotalPages(result.total_pages); setTotalItems(result.count); setPage(result.page); return result; } catch (err) { setError(err instanceof Error ? err.message : 'Failed to fetch data'); throw err; } finally { setLoading(false); } }, [fetchFunction, pageSize, filters]); const nextPage = () => { if (page < totalPages) { fetchData(page + 1); } }; const previousPage = () => { if (page > 1) { fetchData(page - 1); } }; const goToPage = (pageNum: number) => { if (pageNum >= 1 && pageNum <= totalPages) { fetchData(pageNum); } }; const updateFilters = (newFilters: Record<string, any>) => { setFilters(newFilters); fetchData(1, newFilters); }; const refresh = () => { fetchData(page); }; useEffect(() => { fetchData(initialPage); }, []); return { data, loading, error, page, totalPages, totalItems, pageSize, nextPage, previousPage, goToPage, setPage: goToPage, filters, updateFilters, refresh, fetchData, }; } ->roleUtilis -> // lib/roleUtils.ts import { useAuth } from "@/providers/authProvider"; import { ResourceType, PermissionAction, PERMISSION_MAP, isValidPermission } from "./permissionRegistry"; export interface VisibilityRule { roles?: string[]; permissions?: string[]; check?: (userRoles: string[], userPermissions: string[]) => boolean; } export interface VisibilityRules { [action: string]: VisibilityRule; } export function canPerform( action: string, userRoles: string[], userPermissions: string[], rules: VisibilityRules ): boolean { const rule = rules[action]; if (!rule) return true; // No rule means visible to all // Super admin/owner always has access if (userRoles.includes('owner') || userRoles.includes('developer')) { return true; } // Check custom check function first if (rule.check) { return rule.check(userRoles, userPermissions); } // Check permissions first (more specific) if (rule.permissions && rule.permissions.length > 0) { const hasPermission = rule.permissions.some(perm => userPermissions.includes(perm) ); if (hasPermission) return true; } // Check roles if no permission match if (rule.roles && rule.roles.length > 0) { return rule.roles.some(role => userRoles.includes(role)); } return false; } // Hook version for React components export function useVisibility(rules: VisibilityRules) { const { roles, permissions } = useAuth(); const can = (action: string): boolean => { return canPerform(action, roles, permissions, rules); }; return { can }; } // Generic resource permission hook export function useResourcePermissions(resource: ResourceType) { const { roles, permissions } = useAuth(); const hasPermission = (action: PermissionAction): boolean => { const permissionCode = PERMISSION_MAP[resource]?.[action]; if (!permissionCode) return false; // Super users always have access if (roles.includes('owner') || roles.includes('developer')) { return true; } return permissions.includes(permissionCode); }; const hasAnyPermission = (actions: PermissionAction[]): boolean => { return actions.some(action => hasPermission(action)); }; const hasAllPermissions = (actions: PermissionAction[]): boolean => { return actions.every(action => hasPermission(action)); }; return { hasPermission, hasAnyPermission, hasAllPermissions, // Quick access to common permissions canView: hasPermission('view'), canCreate: hasPermission('create'), canEdit: hasPermission('update'), canDelete: hasPermission('delete'), canExport: hasPermission('export'), canPrint: hasPermission('print'), canShare: hasPermission('share'), canBulkDelete: hasPermission('bulk_delete'), canBulkExport: hasPermission('bulk_export'), }; } // Helper function to get permission code safely function getPermissionCode(resource: ResourceType, action: PermissionAction): string { return PERMISSION_MAP[resource]?.[action] || ''; } // Generate visibility rules for any resource export function generateVisibilityRules( resource: ResourceType, options?: { customRules?: Partial<VisibilityRules>; includeBulk?: boolean; } ): VisibilityRules { const rules: VisibilityRules = {}; // Column visibility rules.selectColumn = { check: (roles, permissions) => { const hasBulkDelete = permissions.includes(getPermissionCode(resource, 'bulk_delete')); const hasBulkExport = permissions.includes(getPermissionCode(resource, 'bulk_export')); return hasBulkDelete || hasBulkExport || roles.includes('owner') || roles.includes('admin'); } }; rules.createdByColumn = { permissions: [getPermissionCode(resource, 'view')].filter(Boolean) }; // Basic actions rules.viewAction = { permissions: [ getPermissionCode(resource, 'view'), getPermissionCode(resource, 'single_view') ].filter(Boolean) }; rules.editAction = { permissions: [getPermissionCode(resource, 'update')].filter(Boolean) }; rules.downloadAction = { permissions: [getPermissionCode(resource, 'export')].filter(Boolean) }; rules.printAction = { permissions: [getPermissionCode(resource, 'print')].filter(Boolean) }; rules.shareAction = { permissions: [getPermissionCode(resource, 'share')].filter(Boolean) }; rules.deleteAction = { permissions: [getPermissionCode(resource, 'delete')].filter(Boolean) }; // Table access rules.tableHeader = { permissions: [ getPermissionCode(resource, 'view'), getPermissionCode(resource, 'paginate') ].filter(Boolean) }; // Add button rules.addButton = { permissions: [getPermissionCode(resource, 'create')].filter(Boolean), roles: ['owner', 'admin'] // Fallback }; // Add bulk actions if requested if (options?.includeBulk) { rules.bulkDeleteAction = { permissions: [getPermissionCode(resource, 'bulk_delete')].filter(Boolean) }; rules.bulkExportAction = { permissions: [getPermissionCode(resource, 'bulk_export')].filter(Boolean) }; rules.bulkPrintAction = { permissions: [getPermissionCode(resource, 'bulk_print')].filter(Boolean) }; rules.bulkShareAction = { permissions: [getPermissionCode(resource, 'bulk_share')].filter(Boolean) }; } // Merge with custom rules if (options?.customRules) { Object.assign(rules, options.customRules); } // Remove empty rules Object.keys(rules).forEach(key => { const rule = rules[key]; if ( (!rule.roles || rule.roles.length === 0) && (!rule.permissions || rule.permissions.length === 0) && !rule.check ) { delete rules[key]; } }); return rules; } // Pre-defined visibility rules for common resources export const departmentVisibilityRules = generateVisibilityRules('departments', { includeBulk: true }); export const employeeVisibilityRules = generateVisibilityRules('employees', { includeBulk: true }); export const unitVisibilityRules = generateVisibilityRules('units', { includeBulk: true }); // Helper to create visibility rules for any component export function createVisibilityRules( resource: ResourceType, specificActions: Record<string, VisibilityRule> = {} ): VisibilityRules { const baseRules = generateVisibilityRules(resource, { includeBulk: true }); return { ...baseRules, ...specificActions }; } -> permissionRegistry -> // lib/permissionRegistry.ts export type ResourceType = | 'departments' | 'employees' | 'units' | 'clients' | 'products' | 'categories' | 'invoices' | 'purchases' // Add more as needed export type PermissionAction = | 'view' | 'single_view' | 'paginate' | 'create' | 'update' | 'delete' | 'export' | 'print' | 'share' | 'bulk_delete' | 'bulk_export' | 'bulk_print' | 'bulk_share' | 'import' | 'approve' | 'reject' // Add more as needed // Make this Partial to allow incremental implementation export const PERMISSION_MAP: Partial<Record<ResourceType, Record<PermissionAction, string>>> = { departments: { view: 'departments.can_view_department', single_view: 'departments.can_single_view_department', paginate: 'departments.can_paginate_department', create: 'departments.can_post_department', update: 'departments.can_update_department', delete: 'departments.can_delete_department', export: 'departments.can_export_department', print: 'departments.can_print_department', share: 'departments.can_share_department', bulk_delete: 'departments.can_bulk_delete_department', bulk_export: 'departments.can_bulk_export_department', bulk_print: 'departments.can_bulk_print_department', bulk_share: 'departments.can_bulk_share_department', import: 'departments.can_import_department', approve: 'departments.can_approve_department', reject: 'departments.can_reject_department', }, employees: { view: 'employees.can_view_employee', single_view: 'employees.can_single_view_employee', paginate: 'employees.can_paginate_employee', create: 'employees.can_post_employee', update: 'employees.can_update_employee', delete: 'employees.can_delete_employee', export: 'employees.can_export_employee', print: 'employees.can_print_employee', share: 'employees.can_share_employee', bulk_delete: 'employees.can_bulk_delete_employee', bulk_export: 'employees.can_bulk_export_employee', bulk_print: 'employees.can_bulk_print_employee', bulk_share: 'employees.can_bulk_share_employee', import: 'employees.can_import_employee', approve: 'employees.can_approve_employee', reject: 'employees.can_reject_employee', }, units: { view: 'units.can_view_unit', single_view: 'units.can_single_view_unit', paginate: 'units.can_paginate_unit', create: 'units.can_post_unit', update: 'units.can_update_unit', delete: 'units.can_delete_unit', export: 'units.can_export_unit', print: 'units.can_print_unit', share: 'units.can_share_unit', bulk_delete: 'units.can_bulk_delete_unit', bulk_export: 'units.can_bulk_export_unit', bulk_print: 'units.can_bulk_print_unit', bulk_share: 'units.can_bulk_share_unit', import: 'units.can_import_unit', approve: 'units.can_approve_unit', reject: 'units.can_reject_unit', }, // You can add other resources later as needed }; // Helper to generate permission code with safe access export function generatePermissionCode( resource: ResourceType, action: PermissionAction ): string { return PERMISSION_MAP[resource]?.[action] || ''; } // Get all permissions for a resource export function getResourcePermissions(resource: ResourceType): string[] { const resourcePermissions = PERMISSION_MAP[resource]; return resourcePermissions ? Object.values(resourcePermissions) : []; } // Check if permission exists in map export function isValidPermission(resource: ResourceType, action: PermissionAction): boolean { return !!PERMISSION_MAP[resource]?.[action]; } // Type guard to check if resource is implemented export function isResourceImplemented(resource: ResourceType): boolean { return resource in PERMISSION_MAP; } -> can.ts - > import { useAuth } from "@/providers/authProvider"; export type PermissionCheck = | string | string[] | { any?: string[]; all?: string[]; }; export function useCan() { const { permissions } = useAuth(); return (check?: PermissionCheck): boolean => { if (!check) return true; if (!permissions || permissions.length === 0) return false; if (typeof check === "string") { return permissions.includes(check); } if (Array.isArray(check)) { return check.some((p) => permissions.includes(p)); } if (check.any) { return check.any.some((p) => permissions.includes(p)); } if (check.all) { return check.all.every((p) => permissions.includes(p)); } return false; }; } ->authProvider -> "use client";
+
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { setAuthState, clearAuthStorage } from "@/lib/clientAuth";
+import { decodeAuthToken } from "@/lib/authClient";
+
+interface AuthContextType {
+  isAuthenticated: boolean;
+  roles: string[];
+  permissions: string[];
+  organizationId?: string | number;
+  loading: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  loginWithGoogle: (username: string) => Promise<void>;
+  logout: () => Promise<void>;
+  loginRequiredRedirect: () => void;
+}
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+interface AuthProviderProps {
+  children: React.ReactNode;
+  initialUsername?: string;
+  initialRoles?: string[];
+  initialPermissions?: string[];
+  initialOrganizationId?: string | number | null;
+}
+
+const LOGIN_REQUIRED_URL = "/";
+
+export function AuthProvider({
+  children,
+  initialUsername = "",
+  initialRoles = [],
+  initialPermissions = [],
+  initialOrganizationId,
+}: AuthProviderProps) {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
+    !!initialUsername
+  );
+  const [roles, setRoles] = useState<string[]>(initialRoles);
+  const [permissions, setPermissions] = useState<string[]>(initialPermissions);
+  const [organizationId, setOrganizationId] = useState<
+    string | number | undefined
+  >(initialOrganizationId ?? undefined);
+
+  const [loading, setLoading] = useState(false);
+  const [isRedirecting, setIsRedirecting] = useState(false);
+
+  const router = useRouter();
+
+  // ===============================
+  // Auto Logout on Inactivity
+  // ===============================
+  const INACTIVITY_LIMIT = 5 * 60 * 1000; // 5 minutes
+  const inactivityTimer = useRef<NodeJS.Timeout | null>(null);
+
+  const resetInactivityTimer = () => {
+    if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
+    if (isAuthenticated) {
+      inactivityTimer.current = setTimeout(() => {
+        console.warn("User inactive for too long — auto logging out.");
+        logout();
+        router.replace("/?reason=inactive");
+      }, INACTIVITY_LIMIT);
+    }
+  };
+
+  useEffect(() => {
+    const activityEvents = ["mousemove", "keydown", "scroll", "touchstart"];
+    const handleActivity = () => resetInactivityTimer();
+
+    if (isAuthenticated) {
+      activityEvents.forEach((event) =>
+        window.addEventListener(event, handleActivity)
+      );
+      resetInactivityTimer();
+    }
+
+    return () => {
+      activityEvents.forEach((event) =>
+        window.removeEventListener(event, handleActivity)
+      );
+      if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
+    };
+  }, [isAuthenticated]);
+
+  // ===============================
+  // Login
+  // ===============================
+  const login = async (username: string, password: string) => {
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await res.json();
+
+      if (res.ok && data.token) {
+        setIsAuthenticated(true);
+        setAuthState(true);
+
+        const decoded = decodeAuthToken(data.token);
+        if (decoded) {
+          setRoles(decoded.roles || []);
+          setPermissions(decoded.permissions || []);
+          setOrganizationId(decoded.organization_id ?? undefined);
+        }
+
+        router.replace("/");
+      } else {
+        console.error("Login failed:", data);
+      }
+    } catch (err) {
+      console.error("Login error:", err);
+    }
+  };
+
+  const loginWithGoogle = async (username: string) => {
+    setIsAuthenticated(true);
+    setAuthState(true);
+    router.replace("/");
+  };
+
+  const logout = async () => {
+    await fetch("/api/logout", { method: "POST" });
+    setIsAuthenticated(false);
+    clearAuthStorage();
+    setRoles([]);
+    setPermissions([]);
+    setOrganizationId(undefined);
+    router.replace("/");
+  };
+
+  const loginRequiredRedirect = () => {
+    if (isRedirecting) return;
+    setIsRedirecting(true);
+
+    setIsAuthenticated(false);
+    clearAuthStorage();
+
+    const pathName = window.location.pathname;
+    let loginWithNextUrl = `${LOGIN_REQUIRED_URL}?next=${encodeURIComponent(
+      pathName
+    )}`;
+
+    if (loginWithNextUrl === pathName) {
+      loginWithNextUrl = LOGIN_REQUIRED_URL;
+    }
+
+    router.replace(loginWithNextUrl);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        isAuthenticated,
+        roles,
+        permissions,
+        organizationId,
+        loading,
+        login,
+        loginWithGoogle,
+        logout,
+        loginRequiredRedirect,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used within an AuthProvider");
+  return ctx;
+}
+-> sessionProvider ->// sessionAuthProvider.tsx - UPDATED
+"use client";
+
+import { createContext, useContext, useEffect, useState } from "react";
+import { useAuth } from "@/providers/authProvider";
+
+interface SessionContextType {
+  username: string;
+  avatar?: string;
+  updateProfile: (username?: string, avatar?: string) => void;
+  organizationName?: string;
+  organizationLogo?: string;
+  organizationBlackLogo?: string;
+  refresh: () => Promise<void>;
+}
+
+const SessionContext = createContext<SessionContextType | null>(null);
+
+export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated } = useAuth();
+
+  const [username, setUsername] = useState("");
+  const [avatar, setAvatar] = useState<string | undefined>();
+  const [organizationName, setOrganizationName] = useState<string | undefined>();
+  const [organizationLogo, setOrganizationLogo] = useState<string | undefined>();
+  const [organizationBlackLogo, setOrganizationBlackLogo] = useState<string | undefined>();
+
+  const refresh = async () => {
+    if (!isAuthenticated) return;
+
+    try {
+      // Get user profile
+      const profileRes = await fetch("/api/settings");
+      if (profileRes.ok) {
+        const profileData = await profileRes.json();
+        
+        setUsername(profileData.user.username);
+        setAvatar(profileData.user.avatar);
+
+        // Get organization logos separately
+        const logoRes = await fetch("/api/organizations/logo");
+        if (logoRes.ok) {
+          const logoData = await logoRes.json();
+          
+          setOrganizationName(logoData.name || profileData.organization?.name);
+          setOrganizationLogo(logoData.logo || profileData.organization?.logo);
+          setOrganizationBlackLogo(logoData.black_logo || profileData.organization?.black_logo);
+        } else if (profileData.organization) {
+          // Fallback to profile data
+          setOrganizationName(profileData.organization.name);
+          setOrganizationLogo(profileData.organization.logo);
+          setOrganizationBlackLogo(profileData.organization.black_logo);
+        }
+      }
+    } catch (error) {
+      console.error("Error refreshing session:", error);
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthenticated) refresh();
+  }, [isAuthenticated]);
+
+  const updateProfile = (newUsername?: string, newAvatar?: string) => {
+    if (newUsername) setUsername(newUsername);
+    if (newAvatar) setAvatar(newAvatar);
+  };
+
+  return (
+    <SessionContext.Provider
+      value={{
+        username,
+        avatar,
+        updateProfile,
+        organizationName,
+        organizationLogo,
+        organizationBlackLogo,
+        refresh,
+      }}
+    >
+      {children}
+    </SessionContext.Provider>
+  );
+}
+
+export function useSession() {
+  const ctx = useContext(SessionContext);
+  if (!ctx) throw new Error("useSession must be used within SessionProvider");
+  return ctx;
+} -> data-table -> // data-table.tsx - SERVER-SIDE PAGINATION VERSION
+"use client";
+
+import {
+  ColumnDef,
+  ColumnFiltersState,
+  flexRender,
+  getCoreRowModel,
+  SortingState,
+  useReactTable,
+  VisibilityState,
+  PaginationState,
+} from "@tanstack/react-table";
+
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { useState, useEffect } from "react";
+import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
+import { Download, Plus, Printer, Settings2 } from "lucide-react";
+import { Sheet, SheetTrigger } from "@/components/ui/sheet";
+import { DataTablePagination } from "@/components/DataTablePagination";
+import { useAuth } from "@/providers/authProvider";
+import { AddDepartment } from "@/components/crud/department/addDepartment";
+import { BulkDeleteDepartmentsDialog } from "@/components/crud/department/bulkDeleteDialog";
+import BulkShareDepartmentsDialog from "@/components/crud/department/BulkShareDepartmentDialog";
+import { bulkExportDT, bulkPrintDT } from "@/components/crud/bulkActions";
+import { generatePermissionCode } from "@/permissions/permissionRegistry";
+
+interface DataTableProps<TData, TValue> {
+  columns: ColumnDef<TData, TValue>[];
+  data: TData[];
+  pageCount: number; // Total pages from server
+  totalItems: number; // Total items from server
+  onPaginationChange: (pagination: PaginationState) => void;
+  onSortingChange?: (sorting: SortingState) => void;
+  onSearchChange?: (search: string) => void;
+  onStatusFilterChange?: (status: string | null) => void;
+  isLoading?: boolean;
+  mutateDepartments: () => Promise<any> | void;
+}
+
+export function DataTable<TData, TValue>({
+  columns,
+  data,
+  pageCount,
+  totalItems,
+  onPaginationChange,
+  onSortingChange,
+  onSearchChange,
+  onStatusFilterChange,
+  isLoading = false,
+  mutateDepartments,
+}: DataTableProps<TData, TValue>) {
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [rowSelection, setRowSelection] = useState({});
+  
+  // Server-side pagination state
+  const [{ pageIndex, pageSize }, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 50,
+  });
+
+  const pagination = {
+    pageIndex,
+    pageSize,
+  };
+
+  const { roles, permissions } = useAuth();
+
+  // Permission checking helper
+  const hasPermission = (permissionCode: string): boolean => {
+    if (roles.includes('owner') || roles.includes('developer')) {
+      return true;
+    }
+    return permissions.includes(permissionCode);
+  };
+
+  // Check specific permissions
+  const canAddDepartment = hasPermission(generatePermissionCode('departments', 'create'));
+  const canBulkDelete = hasPermission(generatePermissionCode('departments', 'bulk_delete'));
+  const canBulkExport = hasPermission(generatePermissionCode('departments', 'bulk_export'));
+  const canBulkPrint = hasPermission(generatePermissionCode('departments', 'bulk_print'));
+  const canBulkShare = hasPermission(generatePermissionCode('departments', 'bulk_share'));
+
+  const table = useReactTable({
+    data,
+    columns,
+    pageCount,
+    state: {
+      sorting,
+      columnFilters,
+      columnVisibility,
+      rowSelection,
+      pagination,
+    },
+    onPaginationChange: setPagination,
+    onSortingChange: setSorting,
+    onColumnFiltersChange: setColumnFilters,
+    onColumnVisibilityChange: setColumnVisibility,
+    onRowSelectionChange: setRowSelection,
+    getCoreRowModel: getCoreRowModel(),
+    manualPagination: true, // KEY: Enable server-side pagination
+    manualSorting: true, // KEY: Enable server-side sorting
+  });
+
+  // Notify parent of pagination changes
+  useEffect(() => {
+    onPaginationChange(pagination);
+  }, [pageIndex, pageSize]);
+
+  // Notify parent of sorting changes
+  useEffect(() => {
+    if (onSortingChange && sorting.length > 0) {
+      onSortingChange(sorting);
+    }
+  }, [sorting]);
+
+  // Handle search with debounce
+  useEffect(() => {
+    const searchValue = (table.getColumn("name")?.getFilterValue() as string) ?? "";
+    const timer = setTimeout(() => {
+      if (onSearchChange) {
+        onSearchChange(searchValue);
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [columnFilters]);
+
+  // Bulk Download
+  async function handleDownloadSelected() {
+    const selectedRows = table.getSelectedRowModel().rows;
+    const idsToDownload = selectedRows.map((row: any) => row.original.id);
+    await bulkExportDT("departments", idsToDownload);
+  }
+
+  // Bulk Print
+  async function handleBulkPrint() {
+    const selectedRows = table.getSelectedRowModel().rows;
+    const idsToPrint = selectedRows.map((row: any) => row.original.id);
+    await bulkPrintDT("departments", idsToPrint);
+  }
+
+  return (
+    <div className="overflow-hidden rounded-md border">
+      {/* Header with search and actions */}
+      <div className="flex items-center py-4 px-4">
+        <Input
+          placeholder="Filter name..."
+          value={(table.getColumn("name")?.getFilterValue() as string) ?? ""}
+          onChange={(event) =>
+            table.getColumn("name")?.setFilterValue(event.target.value)
+          }
+          className="max-w-sm"
+          disabled={isLoading}
+        />
+
+        {/* Column visibility toggle */}
+        {hasPermission(generatePermissionCode('departments', 'view')) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="ml-2 md:ml-auto">
+                <Settings2 />
+                View
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {table
+                .getAllColumns()
+                .filter((column) => column.getCanHide())
+                .map((column) => {
+                  return (
+                    <DropdownMenuCheckboxItem
+                      key={column.id}
+                      className="capitalize"
+                      checked={column.getIsVisible()}
+                      onCheckedChange={(value) =>
+                        column.toggleVisibility(!!value)
+                      }
+                    >
+                      {column.id}
+                    </DropdownMenuCheckboxItem>
+                  );
+                })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        {/* Add Department button */}
+        {canAddDepartment && (
+          <Sheet>
+            <SheetTrigger asChild>
+              <Button variant="outline" className="ml-2">
+                <Plus />
+                Add Department
+              </Button>
+            </SheetTrigger>
+            <AddDepartment mutateDepartments={mutateDepartments} />
+          </Sheet>
+        )}
+      </div>
+
+      {/* Bulk Actions Bar */}
+      <div className="hidden md:flex items-center justify-end px-4 mb-4">
+        {Object.keys(rowSelection).length > 0 && (
+          <>
+            {canBulkExport && (
+              <Button
+                disabled={table.getSelectedRowModel().rows.length === 0}
+                onClick={handleDownloadSelected}
+                variant="secondary"
+              >
+                <Download className="w-4 h-4" />
+                Download
+              </Button>
+            )}
+
+            {canBulkShare && (
+              <div className="ml-2">
+                <BulkShareDepartmentsDialog table={table} />
+              </div>
+            )}
+
+            {canBulkPrint && (
+              <Button
+                disabled={table.getSelectedRowModel().rows.length === 0}
+                onClick={handleBulkPrint}
+                variant="secondary"
+                className="ml-2"
+              >
+                <Printer className="w-4 h-4" />
+                Print
+              </Button>
+            )}
+
+            {canBulkDelete && (
+              <div className="ml-2">
+                <BulkDeleteDepartmentsDialog
+                  selectedIds={table
+                    .getSelectedRowModel()
+                    .rows.map((r: any) => r.original.id)}
+                  onDeleted={(deletedIds) => {
+                    mutateDepartments();
+                    table.resetRowSelection();
+                  }}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Table */}
+      <div className="relative">
+        {isLoading && (
+          <div className="absolute inset-0 bg-background/50 flex items-center justify-center z-10">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+          </div>
+        )}
+        
+        <Table>
+          <TableHeader>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <TableRow key={headerGroup.id}>
+                {headerGroup.headers.map((header) => {
+                  if (header.column.getIsVisible()) {
+                    return (
+                      <TableHead key={header.id}>
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext()
+                            )}
+                      </TableHead>
+                    );
+                  }
+                  return null;
+                })}
+              </TableRow>
+            ))}
+          </TableHeader>
+          <TableBody>
+            {table.getRowModel().rows?.length ? (
+              table.getRowModel().rows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  data-state={row.getIsSelected() && "selected"}
+                >
+                  {row.getVisibleCells().map((cell) => {
+                    if (cell.column.getIsVisible()) {
+                      return (
+                        <TableCell key={cell.id}>
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </TableCell>
+                      );
+                    }
+                    return null;
+                  })}
+                </TableRow>
+              ))
+            ) : (
+              <TableRow>
+                <TableCell 
+                  colSpan={columns.length} 
+                  className="h-24 text-center"
+                >
+                  {isLoading ? "Loading..." : "No results."}
+                </TableCell>
+              </TableRow>
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      
+      {/* Server-side pagination info */}
+      <div className="px-4 py-2 text-xs text-muted-foreground">
+        Showing {pageIndex * pageSize + 1} to {Math.min((pageIndex + 1) * pageSize, totalItems)} of {totalItems} results
+      </div>
+      
+      <DataTablePagination table={table} />
+    </div>
+  );
+}
+-> coumns.tsx ->  // columns.tsx
+"use client";
+
+import DeleteDepartmentDialog from "@/components/crud/department/deleteDepartmentDialog";
+import ShareDepartmentDialog from "@/components/crud/department/shareDepartmentDialog";
+import UpdateDepartment from "@/components/crud/department/updateDepartment";
+import ViewDepartment from "@/components/crud/department/viewDepartment";
+import { handleExport } from "@/components/crud/handleExport";
+import { handlePrint } from "@/components/crud/handlePrint";
+import { handleShare } from "@/components/crud/handleShare";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetTrigger } from "@/components/ui/sheet";
+
+import { Department } from "@/lib/types";
+import { generatePermissionCode } from "@/permissions/permissionRegistry";
+import { ColumnDef } from "@tanstack/react-table";
+import {
+  ArrowUpDown,
+  Check,
+  Download,
+  Edit,
+  MoreHorizontal,
+  Printer,
+  X,
+} from "lucide-react";
+
+// Permission-based visibility rules
+interface ColumnVisibility {
+  canViewColumn: (userPermissions: string[], userRoles: string[]) => boolean;
+}
+
+export function getDepartmentColumns(
+  userRoles: string[],
+  userPermissions: string[],
+  mutateDepartments: () => void
+): ColumnDef<Department>[] {
+  
+  // Helper to check permissions
+  const hasPermission = (permissionCode: string): boolean => {
+    // Owners always have all permissions
+    if (userRoles.includes('owner') || userRoles.includes('developer')) {
+      return true;
+    }
+    return userPermissions.includes(permissionCode);
+  };
+
+  // Column visibility configuration
+  const columnVisibility: ColumnVisibility = {
+    canViewColumn: (permissions, roles) => {
+      // Owners can see everything
+      if (roles.includes('owner') || roles.includes('developer')) return true;
+      
+      // Others need view permission
+      return permissions.includes(generatePermissionCode('departments', 'view'));
+    }
+  };
+
+  const baseColumns: ColumnDef<Department>[] = [
+    {
+      id: "select",
+      header: ({ table }) => {
+        // Only show checkbox if user can perform bulk operations
+        const canBulkDelete = hasPermission(generatePermissionCode('departments', 'bulk_delete'));
+        const canBulkExport = hasPermission(generatePermissionCode('departments', 'bulk_export'));
+        
+        if (!canBulkDelete && !canBulkExport) {
+          return null;
+        }
+        
+        return (
+          <Checkbox
+            checked={
+              table.getIsAllPageRowsSelected() ||
+              (table.getIsSomePageRowsSelected() && "indeterminate")
+            }
+            onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+            aria-label="Select all"
+          />
+        );
+      },
+      cell: ({ row }) => {
+        const canBulkDelete = hasPermission(generatePermissionCode('departments', 'bulk_delete'));
+        const canBulkExport = hasPermission(generatePermissionCode('departments', 'bulk_export'));
+        
+        if (!canBulkDelete && !canBulkExport) {
+          return null;
+        }
+        
+        return (
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label="Select row"
+          />
+        );
+      },
+    },
+    {
+      accessorKey: "id",
+      header: "Id",
+      // Show ID column to everyone with view access
+      enableHiding: columnVisibility.canViewColumn(userPermissions, userRoles),
+    },
+    {
+      accessorKey: "name",
+      header: ({ column }) => (
+        <div
+          className="flex items-center cursor-pointer text-sm select-none"
+          onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
+        >
+          Department name
+          <ArrowUpDown className="ml-2 h-4 w-4 opacity-70" />
+        </div>
+      ),
+      enableHiding: columnVisibility.canViewColumn(userPermissions, userRoles),
+    },
+    { 
+      accessorKey: "note", 
+      header: "Note",
+      enableHiding: columnVisibility.canViewColumn(userPermissions, userRoles),
+    },
+    {
+      accessorKey: "status",
+      header: "Status",
+      cell: ({ row }) => {
+        const isActive = row.original.status;
+
+        return (
+          <Badge
+            className={`flex items-center gap-1 px-2 py-1 ${
+              isActive
+                ? "bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300"
+                : "bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300"
+            }`}
+          >
+            {isActive ? (
+              <Check className="h-4 w-4" />
+            ) : (
+              <X className="h-4 w-4" />
+            )}
+            {isActive ? "Active" : "Inactive"}
+          </Badge>
+        );
+      },
+      enableHiding: columnVisibility.canViewColumn(userPermissions, userRoles),
+    },
+  ];
+
+  // Created By column - only show if user has specific permission
+  if (hasPermission(generatePermissionCode('departments', 'view'))) {
+    baseColumns.push({ 
+      accessorKey: "created_by_name", 
+      header: "Created By",
+      enableHiding: columnVisibility.canViewColumn(userPermissions, userRoles),
+    });
+  }
+
+  const actionColumn: ColumnDef<Department> = {
+    id: "actions",
+    header: "Actions",
+    cell: ({ row }) => {
+      const department = row.original;
+
+      // Action visibility checks
+      const canView = hasPermission(generatePermissionCode('departments', 'single_view'));
+      const canEdit = hasPermission(generatePermissionCode('departments', 'update'));
+      const canDownload = hasPermission(generatePermissionCode('departments', 'export'));
+      const canPrint = hasPermission(generatePermissionCode('departments', 'print'));
+      const canShare = hasPermission(generatePermissionCode('departments', 'share'));
+      const canDelete = hasPermission(generatePermissionCode('departments', 'delete'));
+
+      // Only show actions column if user has at least one action permission
+      const hasAnyActionPermission = canView || canEdit || canDownload || canPrint || canShare || canDelete;
+      
+      if (!hasAnyActionPermission) {
+        return null;
+      }
+
+      return (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" className="h-8 w-8 p-0">
+              <span className="sr-only">Open Menu</span>
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+            
+            {/* VIEW DEPARTMENT */}
+            {canView && (
+              <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
+                <ViewDepartment
+                  department={department}
+                  mutateDepartments={mutateDepartments}
+                />
+              </DropdownMenuItem>
+            )}
+
+            {/* UPDATE DEPARTMENT */}
+            {canEdit && (
+              <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
+                <Sheet>
+                  <SheetTrigger asChild>
+                    <button className="flex items-center gap-2 w-full justify-start">
+                      <Edit />
+                      <span className="hidden lg:inline">Edit</span>
+                    </button>
+                  </SheetTrigger>
+                  <UpdateDepartment
+                    department={department}
+                    mutateDepartments={mutateDepartments}
+                  />
+                </Sheet>
+              </DropdownMenuItem>
+            )}
+
+            {/* DOWNLOAD DEPARTMENT */}
+            {canDownload && (
+              <DropdownMenuItem
+                className="flex items-center gap-2"
+                onClick={() =>
+                  handleExport(
+                    `/api/departments/${department.id}/export`,
+                    `department_${department.id}.csv`,
+                    {
+                      successMessage: "Department exported successfully",
+                      errorMessage: "Failed to export department",
+                    }
+                  )
+                }
+              >
+                <Download /> Download
+              </DropdownMenuItem>
+            )}
+
+            {/* PRINT DEPARTMENT */}
+            {canPrint && (
+              <DropdownMenuItem
+                className="flex items-center gap-2"
+                onClick={() =>
+                  handlePrint(`/api/departments/${department.id}/print`, {
+                    entityName: "department",
+                  })
+                }
+              >
+                <Printer /> Print
+              </DropdownMenuItem>
+            )}
+
+            {/* SHARE DEPARTMENT */}
+            {canShare && (
+              <DropdownMenuItem asChild>
+                <ShareDepartmentDialog
+                  departmentId={department.id}
+                  onShare={async (departmentId, payload) => {
+                    await handleShare(
+                      `/api/departments/${departmentId}/share`,
+                      payload,
+                      {
+                        successMessage: "Department shared successfully",
+                        errorMessage: "Failed to share department",
+                      }
+                    );
+                  }}
+                />
+              </DropdownMenuItem>
+            )}
+
+            {/* DELETE DEPARTMENT */}
+            {canDelete && (
+              <DropdownMenuItem asChild>
+                <DeleteDepartmentDialog
+                  departmentId={department.id}
+                  mutateDepartments={mutateDepartments}
+                />
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      );
+    },
+    enableHiding: false, // Always show if user has any action permission
+  };
+
+  return [...baseColumns, actionColumn];
+}-> page.tsx -> // page.tsx - WITH SERVER-SIDE PAGINATION (PROXY VERSION)
+"use client";
+
+import { PaginatedResponse } from "@/lib/api-client";
+import { Department } from "@/lib/types";
+import { useAuth } from "@/providers/authProvider";
+import { useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
+import { getDepartmentColumns } from "./columns";
+import { LoaderSetup } from "@/components/LoaderSetup";
+import { DataTable } from "./data-table";
+import { useSession } from "@/providers/sessionProvider";
+import { PaginationState, SortingState } from "@tanstack/react-table";
+
+const DepartmentPage = () => {
+  const auth = useAuth();
+  const session = useSession();
+  const { roles, permissions } = useAuth();
+
+  // Server-side state
+  const [pagination, setPagination] = useState<PaginationState>({
+    pageIndex: 0,
+    pageSize: 50,
+  });
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [search, setSearch] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
+
+  // Build API URL with pagination params
+  const buildApiUrl = () => {
+    const orgId = auth.organizationId;
+    if (!orgId) return null;
+
+    const sortBy = sorting[0]?.id || "id";
+    const sortOrder = sorting[0]?.desc ? "desc" : "asc";
+
+    const params = new URLSearchParams({
+      page: String(pagination.pageIndex + 1), // API uses 1-based indexing
+      page_size: String(pagination.pageSize),
+      sort_by: sortBy,
+      sort_order: sortOrder,
+    });
+
+    if (search) params.append("search", search);
+    if (statusFilter) params.append("status", statusFilter);
+
+    return `/api/departments/paginated?${params.toString()}`;
+  };
+
+  const apiUrl = buildApiUrl();
+
+  // Fetcher for SWR
+  const fetcher = async (url: string): Promise<PaginatedResponse<Department>> => {
+    const res = await fetch(url, {
+      credentials: 'include',
+    });
+
+    if (!res.ok) {
+      const error: any = new Error('Failed to fetch');
+      error.status = res.status;
+      throw error;
+    }
+
+    return res.json();
+  };
+
+  const {
+    data,
+    error,
+    isLoading,
+    mutate: mutateDepartments,
+  } = useSWR<PaginatedResponse<Department>>(
+    apiUrl,
+    fetcher,
+    {
+      keepPreviousData: true, // Keep showing old data while loading new
+      revalidateOnFocus: false,
+    }
+  );
+
+  useEffect(() => {
+    if (error?.status === 401 && auth.isAuthenticated) {
+      auth.loginRequiredRedirect();
+    }
+  }, [auth, error]);
+
+  // Check permissions
+  const canViewDepartments = useMemo(() => {
+    if (roles.includes('owner') || roles.includes('developer')) {
+      return true;
+    }
+    
+    const viewPermissions = [
+      'departments.can_view_department',
+      'departments.can_single_view_department',
+      'departments.can_paginate_department'
+    ];
+    
+    return viewPermissions.some(perm => permissions.includes(perm));
+  }, [roles, permissions]);
+
+  const columns = useMemo(
+    () => getDepartmentColumns(roles || [], permissions || [], mutateDepartments),
+    [roles, permissions, mutateDepartments]
+  );
+
+  if (!canViewDepartments) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center">
+          <h2 className="text-xl font-semibold mb-2">Access Denied</h2>
+          <p className="text-gray-600 dark:text-gray-400">
+            You don't have permission to view departments.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && error.status !== 401) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-center text-red-600">
+          Failed to load departments: {error.message}
+        </div>
+      </div>
+    );
+  }
+
+  if (!data && isLoading) return <LoaderSetup />;
+
+  return (
+    <div>
+      <div className="mb-8 px-4 py-2 bg-secondary rounded-md">
+        <h1 className="text-xl font-light">
+          Departments in {session.organizationName || "Organization"}
+        </h1>
+        <div className="text-xs text-gray-500 mt-1">
+          {roles.includes('owner') ? (
+            <span>Owner - Full Access</span>
+          ) : (
+            <span>
+              Permissions: {permissions.filter(p => p.startsWith('departments')).length} department permissions
+            </span>
+          )}
+        </div>
+      </div>
+
+      <DataTable
+        columns={columns}
+        data={data?.items ?? []}
+        pageCount={data?.total_pages ?? 0}
+        totalItems={data?.count ?? 0}
+        onPaginationChange={setPagination}
+        onSortingChange={setSorting}
+        onSearchChange={setSearch}
+        onStatusFilterChange={setStatusFilter}
+        isLoading={isLoading}
+        mutateDepartments={mutateDepartments}
+      />
+    </div>
+  );
+};
+
+export default DepartmentPage;
+
+-> proxy.tsx ->  export async function handleGetPaginated<T>(
+  resourcePath: string,
+  orgId: string,
+  queryParams: URLSearchParams,
+  authToken: string
+): Promise<NextResponse<PaginatedResponse<T>>> {
+  const url = `${DJANGO_API_ENDPOINT}/${resourcePath}/organizations/${orgId}/paginated?${queryParams.toString()}`;
+
+  try {
+    const result = await ApiProxy.get<PaginatedResponse<T>>(
+      url,
+      true,
+      authToken
+    );
+
+    if (
+      !result.data ||
+      typeof result.data !== "object" ||
+      !("items" in result.data)
+    ) {
+      throw new Error("Invalid paginated response");
+    }
+
+    const data = result.data as PaginatedResponse<T>;
+
+    return NextResponse.json<PaginatedResponse<T>>(data, {
+      status: result.status,
+    });
+  } catch (error: any) {
+    const fallback: PaginatedResponse<T> = {
+      count: 0,
+      items: [],
+      page: 1,
+      page_size: 50,
+      total_pages: 0,
+      previous: null,
+      next: null,
+    };
+
+    return NextResponse.json<PaginatedResponse<T>>(fallback, {
+      status: error?.status ?? 500,
+    });
+  }
+}
+
+->paginated/route.ts ->  // app/api/departments/organizations/[org_id]/paginated/route.ts
+import { DJANGO_API_ENDPOINT } from "@/config/default";
+import { getToken } from "@/lib/auth";
+import { NextRequest, NextResponse } from "next/server";
+import ApiProxy from "@/app/api/proxy";
+import { PaginatedResponse } from "@/lib/api-client";
+import { Department } from "@/lib/types";
+
+export async function GET(
+  request: NextRequest,
+  { params }: { params: { org_id: string } }
+) {
+  const authToken = await getToken();
+  
+  if (!authToken) {
+    return NextResponse.json(
+      { success: false, message: "Token not received" },
+      { status: 401 }
+    );
+  }
+
+  const { org_id } = params;
+  const { searchParams } = new URL(request.url);
+
+  // Extract query parameters
+  const page = searchParams.get("page") || "1";
+  const pageSize = searchParams.get("page_size") || "50";
+  const search = searchParams.get("search") || "";
+  const status = searchParams.get("status") || "";
+  const sortBy = searchParams.get("sort_by") || "id";
+  const sortOrder = searchParams.get("sort_order") || "asc";
+
+  // Build Django API URL
+  const queryParams = new URLSearchParams({
+    page,
+    page_size: pageSize,
+  });
+
+  if (search) queryParams.append("search", search);
+  if (status) queryParams.append("status", status);
+  if (sortBy) queryParams.append("sort_by", sortBy);
+  if (sortOrder) queryParams.append("sort_order", sortOrder);
+
+  const url = `${DJANGO_API_ENDPOINT}/departments/organizations/${org_id}/paginated?${queryParams.toString()}`;
+
+  try {
+    const result = await ApiProxy.get<PaginatedResponse<Department>>(
+      url,
+      true,
+      authToken
+    );
+
+    // Return the paginated response directly
+    return NextResponse.json(result.data, { status: result.status });
+  } catch (error: any) {
+    console.error("Paginated fetch error:", error);
+    
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Failed to fetch paginated departments",
+        error: error.message || String(error),
+      },
+      { status: error.status || 500 }
+    );
+  }
+} -> what have i done wrong am getting  Failed to load departments: Failed to fetch how do we fix the error

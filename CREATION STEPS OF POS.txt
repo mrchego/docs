@@ -1,0 +1,322 @@
+CREATION STEPS OF POS SYSTEM 
+
+
+ Step 1: Authentication & Authorization (Done )
+
+Establishes identity, access control, and permission scaffolding.
+Everything else will reference created_by, so users must exist first.
+
+Tables
+
+users (from Django auth or custom model)
+
+roles
+
+role_permission
+
+user_role
+
+user_permission
+
+oauth_providers
+
+password_resets
+
+Why here:
+
+Core of all access control.
+
+Other tables need created_by → references users.
+
+Roles and permissions are fundamental for securing all modules later.
+
+ Step 2: Master Data (Foundation / Static Tables)
+
+Lookup and reference tables used across the system.
+They don’t depend on transactional data, so build them early.
+
+Tables
+8. departments
+9. units
+10. currencies
+11. brands
+12. product_categories
+13. product_sub_categories
+14. expense_categories
+15. expense_sub_categories
+16. asset_types
+17. payment_methods
+
+Why here:
+
+These define static choices used in other modules (products, employees, etc.).
+
+Must exist before inserting dependent data like products, employees, or expenses.
+
+Prevents circular references (you can’t have a product before you define its unit, brand, or category).
+
+ Step 3: Human Resources / Entities (People)
+
+Define all people/business entities who will interact with transactions.
+
+Tables
+18. employees
+19. clients
+20. suppliers
+
+Why here:
+
+Employees tie into users and departments (both already exist).
+
+Clients and suppliers will later link to invoices and purchases.
+
+They must exist before transactions, payments, or stock movements referencing them.
+
+ Step 4: Products & Inventory
+
+Build what you sell or purchase — the backbone of your POS system.
+
+Tables
+21. products
+22. inventory_adjustments
+23. adjustment_products
+
+Why here:
+
+products depend on categories, brands, units (Step 2).
+
+inventory_adjustments depends on users (created_by).
+
+adjustment_products joins inventory_adjustments + products.
+
+ Step 5: Accounting Foundation
+
+Sets up financial accounts and money tracking before you record sales/purchases.
+
+Tables
+24. accounts
+25. account_transactions
+26. balance_transfer
+
+Why here:
+
+All payments and money movements rely on accounts and transactions.
+
+You need accounts before linking them to invoice payments, payrolls, etc.
+
+Balance transfer depends on existing accounts (debit_id / credit_id).
+
+ Step 6: Sales (POS Core)
+
+Revenue generation — customers, invoices, payments, and returns.
+
+Tables
+27. invoices
+28. invoice_products
+29. invoice_payments
+30. invoice_returns
+31. invoice_return_products
+
+Why here:
+
+Depends on clients (Step 3), products (Step 4), accounts (Step 5).
+
+Invoices → invoice_products (detail lines).
+
+Payments and returns reference invoices and transactions.
+
+You can now perform full sales flow from quote → invoice → payment → return.
+
+ Step 7: Purchases (Supply Side)
+
+Handles procurement, vendor invoices, and return management.
+
+Tables
+32. purchases
+33. purchase_products
+34. purchase_payments
+35. purchase_returns
+36. purchase_return_products
+
+Why here:
+
+Mirrors sales structure but for suppliers.
+
+Relies on suppliers (Step 3), products (Step 4), and accounts (Step 5).
+
+Must follow sales to ensure accounting and stock logic are reusable/consistent.
+
+ Step 8: Quotations
+
+Optional pre-sale stage for potential deals.
+
+Tables
+37. quotations
+38. quotation_products
+
+Why here:
+
+Uses clients and products (already defined).
+
+Can exist before or after invoices, but placing it here allows reusing product & client models already stable.
+
+ Step 9: Expenses & Payroll
+
+Operational costs, salaries, and human resource payments.
+
+Tables
+39. expenses
+40. payrolls
+41. salary_increments
+
+Why here:
+
+expenses depend on subcategories and account transactions.
+
+payrolls depend on employees and accounts.
+
+salary_increments reference employees (already defined).
+
+Belongs after accounting and HR exist.
+
+ Step 10: Loans & Liabilities
+
+Financial management for borrowed funds and repayments.
+
+Tables
+42. loan_authorities
+43. loans
+44. loan_payments
+
+Why here:
+
+Depends on account_transactions (Step 5).
+
+Keeps financial records consistent once all major business flows (sales, purchases, payroll) are stable.
+
+Loan authorities must exist before loans → loan_payments.
+
+ Step 11: Assets & Depreciation
+
+Long-term assets for accounting and balance sheet management.
+
+Tables
+45. assets
+
+Why here:
+
+assets depend on asset_types (Step 2).
+
+Financially, assets are capital items tracked separately after transactions and loans are stable.
+
+This stage is usually integrated with accounting reports.
+
+ Step 12: Non-Invoice/Non-Purchase Payments
+
+Catch-all payments that don’t belong to sales or purchase modules.
+
+Tables
+46. non_invoice_payments
+47. non_purchase_payments
+
+Why here:
+
+These depend on clients/suppliers (Step 3) and account_transactions (Step 5).
+
+Created last because they plug into all existing accounting logic.
+
+ Final Table Creation Order (by name only)
+
+users
+
+roles
+
+role_permission
+
+user_role
+
+user_permission
+
+oauth_providers
+
+password_resets
+
+departments
+
+units
+
+currencies
+
+brands
+
+product_categories
+
+product_sub_categories
+
+expense_categories
+
+expense_sub_categories
+
+asset_types
+
+payment_methods
+
+employees
+
+clients
+
+suppliers
+
+products
+
+inventory_adjustments
+
+adjustment_products
+
+accounts
+
+account_transactions
+
+balance_transfer
+
+invoices
+
+invoice_products
+
+invoice_payments
+
+invoice_returns
+
+invoice_return_products
+
+purchases
+
+purchase_products
+
+purchase_payments
+
+purchase_returns
+
+purchase_return_products
+
+quotations
+
+quotation_products
+
+expenses
+
+payrolls
+
+salary_increments
+
+loan_authorities
+
+loans
+
+loan_payments
+
+assets
+
+non_invoice_payments
+
+non_purchase_payments

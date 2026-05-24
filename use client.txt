@@ -1,0 +1,288 @@
+"use client";
+
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  setAuthState,
+  setUsername,
+  setAvatar,
+  clearAuthStorage,
+} from "@/lib/clientAuth";
+import { decodeToken } from "@/lib/authClient";
+
+interface AuthContextType {
+  isAuthenticated: boolean;
+  username: string;
+  avatar: string;
+  roles: string[];
+  permissions: string[];
+  organizationId?: string | number;
+  organizationName?: string;
+  organizationAvatar?: string;
+  organizationBlackLogo?: string;
+  loading: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  loginWithGoogle: (username: string, avatar?: string) => Promise<void>;
+  logout: () => Promise<void>;
+  updateProfile: (username?: string, avatar?: string) => void;
+  updateOrganizationAvatar: (avatar: string) => void;
+  updateOrganizationName: (name: string) => void;
+  loginRequiredRedirect: () => void;
+}
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+interface AuthProviderProps {
+  children: React.ReactNode;
+  initialUsername?: string;
+  initialAvatar?: string;
+  initialRoles?: string[];
+  initialPermissions?: string[];
+  initialOrganizationId?: string | number;
+  initialOrganizationName?: string;
+  initialOrganizationAvatar?: string;
+  initialOrganizationBlackLogo?: string;
+}
+
+const LOGIN_REQUIRED_URL = "/";
+
+export function AuthProvider({
+  children,
+  initialUsername = "",
+  initialAvatar = "",
+  initialRoles = [],
+  initialPermissions = [],
+  initialOrganizationId,
+  initialOrganizationName,
+  initialOrganizationAvatar,
+  initialOrganizationBlackLogo,
+}: AuthProviderProps) {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(
+    !!initialUsername
+  );
+  const [username, setUser] = useState<string>(initialUsername);
+  const [avatar, setUserAvatar] = useState<string>(initialAvatar);
+  const [roles, setRoles] = useState<string[]>(initialRoles);
+  const [permissions, setPermissions] = useState<string[]>(initialPermissions);
+  const [loading, setLoading] = useState(false); // SSR preload → no initial loading
+  const [organizationId, setOrganizationId] = useState<
+    string | number | undefined
+  >(initialOrganizationId);
+
+  const [organizationName, setOrganizationName] = useState<string | undefined>(
+    initialOrganizationName
+  );
+
+  const [organizationAvatar, setOrganizationAvatar] = useState<
+    string | undefined
+  >(initialOrganizationAvatar);
+
+  const [isRedirecting, setIsRedirecting] = useState(false);
+
+  const [organizationBlackLogo, setOrganizationBlackLogo] = useState<
+    string | undefined
+  >(initialOrganizationBlackLogo);
+
+  const router = useRouter();
+
+  // ===============================
+  // Auto Logout on Inactivity
+  // ===============================
+  const INACTIVITY_LIMIT = 5 * 60 * 1000;
+  const inactivityTimer = useRef<NodeJS.Timeout | null>(null);
+
+  const resetInactivityTimer = () => {
+    if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
+    if (isAuthenticated) {
+      inactivityTimer.current = setTimeout(() => {
+        console.warn("User inactive for too long — auto logging out.");
+        logout(); // trigger logout automatically
+        router.replace("/?reason=inactive");
+      }, INACTIVITY_LIMIT);
+    }
+  };
+
+  useEffect(() => {
+    const activityEvents = ["mousemove", "keydown", "scroll", "touchstart"];
+
+    const handleActivity = () => resetInactivityTimer();
+
+    if (isAuthenticated) {
+      activityEvents.forEach((event) =>
+        window.addEventListener(event, handleActivity)
+      );
+      resetInactivityTimer();
+    }
+
+    return () => {
+      activityEvents.forEach((event) =>
+        window.removeEventListener(event, handleActivity)
+      );
+      if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
+    };
+  }, [isAuthenticated]);
+  // ===============================
+
+  // Only refetch if no SSR user was provided
+  useEffect(() => {
+    if (initialUsername) return;
+
+    async function fetchUser() {
+      setLoading(true);
+      try {
+        const res = await fetch("/api/me");
+        const data = await res.json();
+        if (data.authenticated) {
+          setIsAuthenticated(true);
+          setUser(data.username);
+          setUserAvatar(data.avatar || "");
+          setRoles(data.roles);
+          setPermissions(data.permissions);
+
+          setOrganizationId(data.organization_id);
+          setOrganizationName(data.organization_name);
+        } else {
+          if (!isRedirecting) {
+            setIsAuthenticated(false);
+            setRoles([]);
+            setPermissions([]);
+          }
+        }
+      } catch (err) {
+        console.error(err);
+        if (!isRedirecting) setIsAuthenticated(false);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchUser();
+  }, [initialUsername, isRedirecting]);
+
+  const login = async (username: string, password: string) => {
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.token) {
+        setIsAuthenticated(true);
+        setAuthState(true);
+        setUsername(username);
+        setUser(username);
+
+        // Decode the token directly on client
+        const decoded = decodeToken(data.token);
+
+        if (decoded) {
+          setRoles(decoded.roles || []);
+          setPermissions(decoded.permissions || []);
+          setOrganizationId(decoded.organization_id);
+          setOrganizationName(decoded.organizationName);
+          setOrganizationAvatar(decoded.organizationAvatar || "");
+          setOrganizationBlackLogo(decoded.organizationBlackLogo || "");
+
+          setUserAvatar(decoded.avatar || "");
+        }
+        router.replace("/");
+      } else {
+        console.error("Login failed:", data);
+      }
+    } catch (err) {
+      console.error("Login error:", err);
+    }
+  };
+
+  const loginWithGoogle = async (username: string, avatar?: string) => {
+    setIsAuthenticated(true);
+    setAuthState(true);
+    setUsername(username);
+    if (avatar) setAvatar(avatar);
+    setUser(username);
+    router.replace("/");
+  };
+
+  const logout = async () => {
+    await fetch("/api/logout", { method: "POST" });
+    setIsAuthenticated(false);
+    clearAuthStorage();
+    setRoles([]);
+    setPermissions([]);
+    router.replace("/");
+  };
+
+  const updateProfile = (newUsername?: string, newAvatar?: string) => {
+    if (newUsername) {
+      setUsername(newUsername);
+      setUser(newUsername);
+    }
+    if (newAvatar) {
+      setAvatar(newAvatar);
+      setUserAvatar(newAvatar);
+    }
+  };
+
+  const updateOrganizationAvatar = (newAvatar: string) => {
+    setOrganizationAvatar(newAvatar);
+  };
+
+  const updateOrganizationName = (newName: string) => {
+    setOrganizationName(newName);
+  };
+
+  const loginRequiredRedirect = () => {
+    if (isRedirecting) return;
+    setIsRedirecting(true);
+
+    setIsAuthenticated(false);
+    clearAuthStorage();
+
+    const pathName = window.location.pathname;
+    let loginWithNextUrl = `${LOGIN_REQUIRED_URL}?next=${encodeURIComponent(
+      pathName
+    )}`;
+
+    if (loginWithNextUrl === pathName) {
+      loginWithNextUrl = LOGIN_REQUIRED_URL;
+    }
+
+    router.replace(loginWithNextUrl);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        isAuthenticated,
+        username,
+        avatar,
+        roles,
+        permissions,
+        organizationId,
+        organizationName,
+        organizationAvatar,
+        organizationBlackLogo,
+        loading,
+        login,
+        loginWithGoogle,
+        logout,
+        updateProfile,
+        updateOrganizationAvatar,
+        updateOrganizationName,
+        loginRequiredRedirect,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used within an AuthProvider");
+  return ctx;
+}
+

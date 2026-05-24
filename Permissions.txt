@@ -1,0 +1,716 @@
+Permissions 
+
+ACCOUNTS
+from django.db import models
+from django.contrib.auth.models import Permission, AbstractUser
+
+class Role(models.Model):
+    name = models.CharField(max_length=100, unique=True)
+    permissions = models.ManyToManyField(Permission, blank=True)
+
+    def __str__(self):
+        return self.name
+
+
+
+class User(AbstractUser):
+    roles = models.ManyToManyField(Role, blank=True)
+
+    def has_role_permission(self, perm_codename: str) -> bool:
+        """
+        Example: 'departments.view_department'
+        """
+        if self.is_superuser:
+            return True
+
+        return self.roles.filter(
+            permissions__codename=perm_codename.split('.')[-1],
+            permissions__content_type__app_label=perm_codename.split('.')[0],
+        ).exists()
+
+
+from django.db import models
+
+HAS PERMISSION 
+from ninja_extra import permissions
+
+class HasRolePermission(permissions.BasePermission):
+    def __init__(self, perm: str):
+        """
+        perm example: 'departments.view_department'
+        """
+        self.perm = perm
+
+    def has_permission(self, request, controller):
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+
+        return user.has_role_permission(self.perm)
+
+ADD ROLE PERMISION
+from ninja_extra import permissions
+
+class HasRolePermission(permissions.BasePermission):
+    def __init__(self, perm: str):
+        self.perm = perm
+
+    def has_permission(self, request, controller):
+        user = request.user
+        return user.is_authenticated and user.has_role_permission(self.perm)
+
+ADMIN.PY
+from django.contrib import admin
+from .models import User
+
+@admin.register(User)
+class UserAdmin(admin.ModelAdmin):
+    filter_horizontal = ("roles",)
+
+
+
+DEPARTMENT
+MODEL
+class Department(models.Model):
+    name = models.CharField(max_length=100)
+
+    class Meta:
+        permissions = [
+            ("view_department", "Can view department"),
+            ("add_department", "Can add department"),
+            ("change_department", "Can update department"),
+            ("delete_department", "Can delete department"),
+             ("export_department", "Can export department"),
+            ("print_department", "Can print department"),
+            ("share_department", "Can share department"),
+             ("bulk_export_department", "Can bulk export departments"),
+            ("bulk_print_department", "Can bulk print departments"),
+            ("bulk_share_department", "Can bulk share departments"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+CONTROLLER 
+from ninja_extra import api_controller, http_get, http_post, http_delete
+from ninja_extra.permissions import IsAuthenticated
+from accounts.permissions import HasRolePermission
+
+@api_controller(
+    "/departments",
+    permissions=[IsAuthenticated]
+)
+class DepartmentController:
+
+    @http_get(
+        "/",
+        permissions=[HasRolePermission("departments.view_department")]
+    )
+    def list_departments(self):
+        return [{"id": 1, "name": "HR"}]
+
+    @http_post(
+        "/",
+        permissions=[HasRolePermission("departments.add_department")]
+    )
+    def create_department(self, name: str):
+        return {"message": f"Department {name} created"}
+
+    @http_delete(
+        "/{id}",
+        permissions=[HasRolePermission("departments.delete_department")]
+    )
+    def delete_department(self, id: int):
+        return {"message": f"Department {id} deleted"}
+
+
+
+ROLES
+MODEL
+
+from django.contrib.auth.models import AbstractUser
+from roles.models import Role
+
+class User(AbstractUser):
+    roles = models.ManyToManyField(
+        Role,
+        blank=True,
+        related_name="users"
+    )
+
+    def has_role_permission(self, perm: str) -> bool:
+        """
+        perm example: 'departments.view_department'
+        """
+        if self.is_superuser:
+            return True
+
+        app_label, codename = perm.split(".")
+
+        return self.roles.filter(
+            permissions__codename=codename,
+            permissions__content_type__app_label=app_label
+        ).exists()
+        
+
+from django.contrib import admin
+from .models import Role
+
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+    list_display = ("name",)
+    filter_horizontal = ("permissions",)
+
+
+
+FULL ROLE 
+
+
+MODEL
+
+from django.db import models
+from django.conf import settings
+from django.utils.text import slugify
+
+
+class Role(models.Model):
+    name = models.CharField(max_length=50)
+    slug = models.SlugField(unique=True, blank=True, null=True)
+    description = models.TextField(blank=True, null=True)
+
+    permissions = models.ManyToManyField(
+        "permissions.Permission",
+        through="RolePermission",
+        related_name="roles",
+    )
+
+    users = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        related_name="roles",
+        through="UserRole",
+    )
+
+    organization = models.ForeignKey(
+        "accounts.Organization",
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="roles",
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="roles_created",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "roles"
+        ordering = ["name"]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["name", "organization"], name="unique_role_name_per_org"
+            ),
+            models.UniqueConstraint(
+                fields=["slug", "organization"], name="unique_role_slug_per_org"
+            ),
+        ]
+
+    def as_dict(self):
+        return {
+            "id": self.id,  # type: ignore
+            "name": self.name,
+            "slug": self.slug,
+            "created_by_name": (f"{self.created_by.name}" if self.created_by else None),
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+    def save(self, *args, **kwargs):
+        if not self.slug and self.name:
+            base_slug = slugify(self.name)
+            slug = base_slug
+            num = 1
+            while Role.objects.filter(slug=slug, organization=self.organization).exclude(id=self.id).exists():  # type: ignore
+                slug = f"{base_slug}-{num}"
+                num += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return (
+            f"{self.name} ({self.organization.name if self.organization else 'system'})"
+        )
+
+    def assign_permission(self, *codes):
+        from permissions.models import Permission
+
+        perms = Permission.objects.filter(code__in=codes)
+        for p in perms:
+            RolePermission.objects.get_or_create(role=self, permission=p)
+
+    def set_permissions(self, *codes):
+        from permissions.models import Permission
+
+        perms = Permission.objects.filter(code__in=codes)
+        self.role_permissions.all().delete()  # type: ignore
+        for p in perms:
+            RolePermission.objects.create(role=self, permission=p)
+
+    def has_permission(self, code):
+        return self.role_permissions.filter(permission__code=code).exists()  # type: ignore
+
+
+class RolePermission(models.Model):
+    from permissions.models import Permission
+
+    role = models.ForeignKey(
+        Role, on_delete=models.CASCADE, related_name="role_permissions"
+    )
+    permission = models.ForeignKey(
+        Permission, on_delete=models.CASCADE, related_name="permission_roles"
+    )
+
+    class Meta:
+        db_table = "role_permission"
+        unique_together = ("role", "permission")
+
+
+class UserRole(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="user_roles"
+    )
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, related_name="user_roles")
+
+    class Meta:
+        db_table = "user_role"
+        unique_together = ("user", "role")
+
+
+ADMIN
+
+from django.contrib import admin
+from .models import Role
+
+
+@admin.register(Role)
+class RoleAdmin(admin.ModelAdmin):
+    list_display = ("id", "name", "created_at", "updated_at")
+    search_fields = ("name", )
+    list_filter = ("created_at",)
+    ordering = ("-id",)
+    readonly_fields = ("created_at", "updated_at")
+
+FORMS 
+from django import forms
+from .models import Role
+
+
+class RoleCreateForm(forms.ModelForm):
+    class Meta:
+        model = Role
+        fields = ["name"]
+
+    def __init__(self, *args, **kwargs):
+        self.user = kwargs.pop("user", None)
+        super().__init__(*args, **kwargs)
+
+    def clean_name(self):
+        name = self.cleaned_data.get("name")
+        if not name:
+            return name
+
+        if not self.user:
+            raise forms.ValidationError("User context required to create roles.")
+
+        org = getattr(self.user, "organization", None)
+
+        # Enforce uniqueness of role name per organization (system roles have organization=None)
+        if Role.objects.filter(name__iexact=name, organization=org).exclude(id=getattr(self.instance, "id", None)).exists():
+            raise forms.ValidationError("A role with this name already exists in your organization.")
+        return name
+
+    def save(self, commit=True):
+        role = super().save(commit=False)
+        if self.user:
+            role.created_by = self.user
+            org = getattr(self.user, "organization", None)
+            if org:
+                role.organization = org
+        if commit:
+            role.save()
+        return role
+        
+        
+SCHEMA
+
+from ninja import Schema
+from typing import List, Optional, Any
+from django.utils import timezone
+
+# -----------------------------
+# Create / Input Schemas
+# -----------------------------
+class RoleCreateSchema(Schema):
+    name: str
+    permissions: Optional[List[str]] = []
+
+# -----------------------------
+# Error Department Schemas
+# -----------------------------
+class ErrorRoleSchema(Schema):
+    name: Optional[List[Any]] = None
+    non_field_errors: Optional[List[Any]] = None
+
+# -----------------------------
+# Update / Input Schemas
+# -----------------------------
+class RoleUpdateSchema(Schema):
+    name: Optional[str] = None
+    permissions: Optional[List[str]] = None 
+
+# -----------------------------
+# Output / Response Schemas
+# -----------------------------
+class RoleListSchema(Schema):
+    id: int
+    name: str
+    slug: str
+    created_by_name: Optional[str]
+    created_at: timezone.datetime
+    updated_at: timezone.datetime
+    organization_id: Optional[int] = None
+    organization_name: Optional[str] = None
+
+class RoleDetailSchema(Schema):
+    id: int
+    name: str
+    slug: str
+    permissions: Optional[List[str]] = []
+    created_by_name: Optional[str]
+    created_at: timezone.datetime
+    updated_at: timezone.datetime
+    organization_id: Optional[int] = None
+    organization_name: Optional[str] = None
+
+class ErrorMessage(Schema):
+    success: bool = False
+    error: str
+
+
+class SuccessMessage(Schema):
+    success: bool = True
+    message: str
+    
+    
+API
+from typing import List, cast
+from django.shortcuts import get_object_or_404
+from ninja import Router
+from accounts.models import Organization
+from permissions.models import Permission
+from roles.forms import RoleCreateForm
+from .schemas import (
+    RoleCreateSchema,
+    RoleUpdateSchema,
+    RoleListSchema,
+    RoleDetailSchema,
+    ErrorMessage,
+    SuccessMessage,
+)
+from .models import Role
+from django.db import transaction
+from django.db.models import Q
+
+
+import helpers
+
+router = Router()
+
+
+# ------------------------
+# List Role Endpoint
+# -----------------------
+@router.get(
+    "/organization/{org_id}",
+    response=List[RoleListSchema],
+    auth=helpers.api_auth_user_required,
+)
+def list_organization_roles(request, org_id: int):
+    org = get_object_or_404(Organization, id=org_id)
+    roles = (
+        Role.objects.filter(organization=org)
+        .select_related("organization", "created_by")
+        .order_by("name")
+    )
+    out = []
+    for role in roles:
+        out.append(
+            RoleListSchema(
+                id=role.id,  # type: ignore
+                name=role.name,
+                slug=role.slug,  # type: ignore
+                created_by_name=(
+                    f"{role.created_by.name}" if role.created_by else None
+                ),
+                created_at=role.created_at,
+                updated_at=role.updated_at,
+                organization_id=(role.organization.id if role.organization else None),  # type: ignore
+                organization_name=(
+                    role.organization.name if role.organization else None
+                ),
+            )
+        )
+    return out
+
+
+# -----------------------------
+# Post Role Endpoint
+# -----------------------------
+@router.post(
+    "/organization/{org_id}",
+    response={201: RoleDetailSchema, 400: ErrorMessage},
+    auth=helpers.api_auth_user_required,
+)
+def create_role(request, org_id: int, data: RoleCreateSchema):
+    # permission guard: only users with user-role permission can create
+    if not helpers.user_has_permission(request.user, "user-role"):
+        return 400, {"success": False, "error": "Forbidden: insufficient permission"}
+
+    user = request.user
+    org = get_object_or_404(Organization, id=org_id)
+    form = RoleCreateForm(data.dict(), user=user)
+    if form.is_valid():
+        with transaction.atomic():
+            role = form.save(commit=False)
+            role.organization = org
+            role.created_by = user
+            role.save()
+
+            # assign permissions if any (permissions provided as slugs)
+            permission_slugs = data.permissions or []
+            if permission_slugs:
+                perms = list(Permission.objects.filter(slug__in=permission_slugs))
+                role.permissions.set(perms)
+
+            return 201, RoleDetailSchema(
+                id=role.id,
+                name=role.name,
+                slug=role.slug,
+                permissions=[p.slug for p in role.permissions.all()],
+                created_by_name=(
+                    f"{role.created_by.name}" if role.created_by else None
+                ),
+                created_at=role.created_at,
+                updated_at=role.updated_at,
+                organization_id=(role.organization.id if role.organization else None),  # type: ignore
+                organization_name=(
+                    role.organization.name if role.organization else None
+                ),
+            )
+    else:
+        return 400, {"success": False, "error": form.errors}
+
+
+# -----------------------------
+# Get Single Role
+# -----------------------------
+@router.get(
+    "/organization/{org_id}/{role_id}",
+    response=RoleDetailSchema,
+    auth=helpers.api_auth_user_required,
+)
+def get_role(request, org_id: int, role_id: int):
+    org = get_object_or_404(Organization, id=org_id)
+    role = get_object_or_404(Role, id=role_id, organization=org)
+    return RoleDetailSchema(
+        id=role.id,  # type: ignore
+        name=role.name,
+        slug=role.slug,  # type: ignore
+        permissions=[p.slug for p in role.permissions.all()],
+        created_by_name=(f"{role.created_by.name}" if role.created_by else None),
+        created_at=role.created_at,
+        updated_at=role.updated_at,
+        organization_id=org.id,  # type: ignore
+        organization_name=org.name,
+    )
+
+
+# -----------------------------
+# Update Role
+# -----------------------------
+@router.put(
+    "/organization/{org_id}/{role_id}",
+    response={200: RoleDetailSchema, 400: ErrorMessage},
+    auth=helpers.api_auth_user_required,
+)
+def update_role(request, org_id: int, role_id: int, data: RoleUpdateSchema):
+    # permission guard
+    if not helpers.user_has_permission(request.user, "user-role"):
+        return 400, {"success": False, "error": "Forbidden: insufficient permission"}
+
+    org = get_object_or_404(Organization, id=org_id)
+    role = get_object_or_404(Role, id=role_id, organization=org)
+
+    with transaction.atomic():
+        # update name if provided
+        if data.name is not None:
+            role.name = data.name
+            # regenerate slug on name change
+            role.slug = None
+            role.save()
+
+        # If permissions present, we will detach old permissions from the role and from users, then sync new ones,
+        # then sync users' permissions to match their roles (to replicate Laravel behavior).
+        if data.permissions is not None:
+            # collect old permission ids
+            old_perm_ids = list(role.permissions.values_list("id", flat=True))
+            # detach those permissions from role (role.permissions.clear() is fine)
+            role.permissions.clear()
+
+            # detach those permissions from all users who have this role (so users lose role-specific perms)
+            for user in role.users.all():
+                # user.permissions is M2M to Permission model (assumed)
+                # We remove any permissions that were attached via the role by removing the permission ids
+                try:
+                    user.permissions.remove(*old_perm_ids)
+                except Exception:
+                    # ignore if method not available - but likely it is
+                    pass
+
+            # now sync role with new permissions
+            new_slugs = data.permissions or []
+            new_perms = list(Permission.objects.filter(slug__in=new_slugs))
+            if new_perms:
+                role.permissions.set(new_perms)
+                # sync these new perms to each user that has this role (add)
+                new_ids = [p.id for p in new_perms]  # type: ignore
+                for user in role.users.all():
+                    try:
+                        user.permissions.add(*new_ids)
+                    except Exception:
+                        pass
+
+    # return updated role
+    role.refresh_from_db()
+    return RoleDetailSchema(
+        id=role.id,  # type: ignore
+        name=role.name,
+        slug=role.slug,  # type: ignore
+        permissions=[p.slug for p in role.permissions.all()],
+        created_by_name=(f"{role.created_by.name}" if role.created_by else None),
+        created_at=role.created_at,
+        updated_at=role.updated_at,
+        organization_id=(role.organization.id if role.organization else None),  # type: ignore
+        organization_name=(role.organization.name if role.organization else None),
+    )
+
+
+# -----------------------------
+# Delete Role
+# -----------------------------
+@router.delete(
+    "/organization/{org_id}/{role_id}",
+    response={200: SuccessMessage, 400: ErrorMessage},
+    auth=helpers.api_auth_user_required,
+)
+def delete_role(request, org_id: int, role_id: int):
+    if not helpers.user_has_permission(request.user, "user-role"):
+        return 400, {"success": False, "error": "Forbidden: insufficient permission"}
+
+    org = get_object_or_404(Organization, id=org_id)
+    role = get_object_or_404(Role, id=role_id, organization=org)
+
+    # optional: prevent deletion of system roles or reserved slugs if you want
+    role.delete()
+    return {"success": True, "message": f"Role '{role.name}' has been deleted."}
+
+
+# -----------------------------
+# Search Role
+# -----------------------------
+@router.get(
+    "/organization/{org_id}/search",
+    response=List[RoleListSchema],
+    auth=helpers.api_auth_user_required,
+)
+def search_roles(request, org_id: int, term: str = ""):
+    org = get_object_or_404(Organization, id=org_id)
+    q = (
+        Role.objects.filter(organization=org)
+        .filter(Q(name__icontains=term))
+        .order_by("-id")
+    )
+    out = []
+    for role in q.select_related("organization", "created_by"):
+        out.append(
+            RoleListSchema(
+                id=role.id,  # type: ignore
+                name=role.name,
+                slug=role.slug,  # type: ignore
+                created_by_name=(
+                    f"{role.created_by.name}" if role.created_by else None
+                ),
+                created_at=role.created_at,
+                updated_at=role.updated_at,
+                organization_id=(role.organization.id if role.organization else None),  # type: ignore
+                organization_name=(
+                    role.organization.name if role.organization else None
+                ),
+            )
+        )
+    return out
+
+
+# -----------------------------
+# All Role
+# -----------------------------
+@router.get(
+    "/organization/{org_id}/all",
+    response=List[RoleDetailSchema],
+    auth=helpers.api_auth_user_required,
+)
+def all_roles(request, org_id: int):
+    org = get_object_or_404(Organization, id=org_id)
+    # Developer/super-admin logic: if user has role 'developer' then return all roles (including system roles)
+    is_developer = (
+        request.user.roles.filter(slug="developer").exists()
+        if hasattr(request.user, "roles")
+        else False
+    )
+
+    if not is_developer:
+        roles = (
+            Role.objects.filter(organization=org)
+            .exclude(slug__in=["developer", "super-admin"])
+            .select_related("created_by")
+        )
+    else:
+        roles = Role.objects.filter(organization=org).select_related("created_by")
+
+    out = []
+    for role in roles:
+        out.append(
+            RoleDetailSchema(
+                id=role.id,  # type: ignore
+                name=role.name,
+                slug=role.slug,  # type: ignore
+                permissions=[p.slug for p in role.permissions.all()],
+                created_by_name=(
+                    f"{role.created_by.name}" if role.created_by else None
+                ),
+                created_at=role.created_at,
+                updated_at=role.updated_at,
+                organization_id=(role.organization.id if role.organization else None),  # type: ignore
+                organization_name=(
+                    role.organization.name if role.organization else None
+                ),
+            )
+        )
+    return out
+

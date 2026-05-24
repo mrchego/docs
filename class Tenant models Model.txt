@@ -1,0 +1,591 @@
+class Tenant(models.Model):
+    name = models.CharField(max_length=255, db_index=True)
+    email = models.EmailField(unique=True)
+
+    phone_number = models.CharField(max_length=20)
+    country_code = models.CharField(max_length=5)
+    country = models.CharField(max_length=100)
+
+    physical_address = models.TextField()
+    postal_address = models.TextField()
+    postal_code = models.CharField(max_length=20)
+
+    currency = models.CharField(
+        max_length=3,
+        choices=[("KES", "Kenyan Shilling"), ("USD", "US Dollar")],
+        default="KES"
+    )
+
+    logo_light = models.URLField(blank=True)
+    logo_dark = models.URLField(blank=True)
+
+    timezone = models.CharField(max_length=50, default="Africa/Nairobi")
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_tenants"
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['owner'])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['name', 'owner'],
+                name='unique_tenant_name_per_owner'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+        
+        
+---------------------------------------------------------------------------------------
+class TenantUser(models.Model):
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active', 'Active'), ('inactive', 'Inactive')],
+        default='active'
+    )
+
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'tenant'],
+                name='unique_user_tenant'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['tenant', 'user']),
+        ]
+
+    def __str__(self):
+        return f"{self.user} @ {self.tenant}"
+        
+---------------------------------------------------------------------------------------
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+
+
+class User(AbstractUser):
+    email = models.EmailField(unique=True)
+
+    avatar = models.URLField(blank=True)
+    phone_number = models.CharField(max_length=20)
+    address = models.TextField(blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active','Active'),('inactive','Inactive'),('suspended','Suspended')],
+        default='active'
+    )
+
+    can_login = models.BooleanField(default=True)
+    is_system = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
+
+    google_id = models.CharField(max_length=255, unique=True, null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    def __str__(self):
+        return self.username
+
+    def delete(self, *args, **kwargs):
+        if self.is_system:
+            raise Exception("System user cannot be deleted")
+        super().delete(*args, **kwargs)
+        
+    def save(self, *args, **kwargs):
+    if self.pk:
+        old = User.objects.filter(pk=self.pk).first()
+        if old and old.is_system:
+            raise Exception("System user cannot be modified")
+
+    self.full_clean()
+    super().save(*args, **kwargs)
+        
+        
+---------------------------------------------------------------------------------------
+class Role(models.Model):
+    name = models.CharField(max_length=100)
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE,
+        related_name='roles'
+    )
+
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name'],
+                name='unique_role_name_per_tenant'
+            )
+        ]
+        
+   def __str__(self):
+	return f"{self.name} ({self.tenant.name})"
+        
+---------------------------------------------------------------------------------------
+class Permission(models.Model):
+    code = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=255)
+
+    def __str__(self):
+        return self.code
+        
+---------------------------------------------------------------------------------------
+class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['role', 'permission'],
+                name='unique_role_permission'
+            )
+        ]
+
+    def clean(self):
+	    if not self.role.tenant_id:
+		raise ValidationError("Role must belong to a tenant")
+		
+	    if not self.role_id or not self.permission_id:
+        	raise ValidationError("Invalid role/permission")
+		
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+    def __str__(self):
+        return f"{self.role} → {self.permission}" 
+            
+---------------------------------------------------------------------------------------
+class UserRole(models.Model):
+    tenant_user = models.ForeignKey(TenantUser, on_delete=models.CASCADE)
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+    	indexes = [
+	    models.Index(fields=['tenant_user']),
+	    models.Index(fields=['role']),
+	]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant_user', 'role'],
+                name='unique_user_role'
+            )
+        ]
+
+    def clean(self):
+        if self.tenant_user.tenant_id != self.role.tenant_id:
+            raise ValidationError("Tenant mismatch")
+            
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+   def __str__(self):
+        return f"{self.tenant_user} → {self.role}"
+            
+            
+---------------------------------------------------------------------------------------
+class Unit(models.Model):
+
+    class UnitCategory(models.TextChoices):
+        WEIGHT = "WEIGHT", "Weight"
+        VOLUME = "VOLUME", "Volume"
+        COUNT = "COUNT", "Count"
+
+    name = models.CharField(max_length=50)
+    symbol = models.CharField(max_length=10)
+
+    category = models.CharField(
+        max_length=20,
+        choices=UnitCategory.choices
+    )
+
+    conversion_factor = models.FloatField(
+        help_text="Relative to base unit (e.g., g=1, kg=1000)"
+    )
+
+    is_base_unit = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['symbol', 'category'],
+                name='unique_unit_symbol_category'
+            ),
+            models.UniqueConstraint(
+                fields=['category'],
+                condition=models.Q(is_base_unit=True),
+                name='one_base_unit_per_category'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['category']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.symbol})"
+
+    def clean(self):
+        if self.conversion_factor <= 0:
+            raise ValidationError("Conversion factor must be positive")
+
+        if self.is_base_unit and self.conversion_factor != 1:
+            raise ValidationError("Base unit must have conversion_factor = 1")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+        
+---------------------------------------------------------------------------------------
+from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=100)
+
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['tenant', 'name'], name='cat_tenant_name_idx'),
+            models.Index(fields=['parent', 'tenant'], name='cat_parent_tenant_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'parent'],
+                name='unique_category_hierarchy'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        parent = self.parent
+        while parent:
+            if parent == self:
+                raise ValidationError("Circular category hierarchy detected")
+            parent = parent.parent
+            
+            
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+            
+            
+---------------------------------------------------------------------------------------
+from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=200)
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT)
+
+    category = models.ForeignKey(Category, null=True, on_delete=models.SET_NULL)
+
+    sku = models.CharField(max_length=50, null=True, blank=True)
+    barcode = models.CharField(max_length=100, blank=True)
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'name']),
+            models.Index(fields=['tenant', 'category']),
+        ]
+        
+        
+   def clean(self):
+	    if self.category and self.category.tenant_id != self.tenant_id:
+		raise ValidationError("Category must belong to same tenant")
+		
+   def save(self, *args, **kwargs):
+	    self.full_clean()
+	    return super().save(*args, **kwargs)
+        
+   def __str__(self):
+        return self.name
+        
+	
+        
+        
+---------------------------------------------------------------------------------------
+
+class Stock(models.Model):
+    item = models.OneToOneField(Item, on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    current_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+    
+    class Meta:
+	indexes = [
+	    models.Index(fields=['tenant']),
+	]
+	
+	constraints = [
+	    models.UniqueConstraint(
+		fields=['tenant', 'item'],
+		name='unique_stock_per_tenant_item'
+	    )
+	]
+
+    def clean(self):
+	    if self.threshold < 0:
+		raise ValidationError("Threshold cannot be negative")
+
+	    if self.item.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+		
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+---------------------------------------------------------------------------------------            
+class ItemAssignment(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE)
+    tenant_user = models.ForeignKey('tenants.TenantUser', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    assigned_by = models.ForeignKey(
+        'tenants.TenantUser',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='assignments_made'
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant', 'tenant_user', 'is_active'],
+                name='assign_tenant_user_active_idx'
+            ),
+            models.Index(
+                fields=['tenant', 'item', 'is_active'],
+                name='assign_tenant_item_active_idx'
+            ),
+        ]
+        constraints = [
+	    models.UniqueConstraint(
+		fields=['tenant', 'item', 'tenant_user'],
+		name='unique_active_assignment',
+		condition=models.Q(is_active=True)
+	    )
+	]
+
+    def clean(self):
+    
+        if self.is_active and self.ended_at:
+	    raise ValidationError("Active assignment cannot have ended_at")
+
+	if not self.is_active and not self.ended_at:
+	    raise ValidationError("Inactive assignment must have ended_at")
+        
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.tenant_user.tenant_id != self.tenant_id:
+	    raise ValidationError("Tenant mismatch")  
+	    
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+---------------------------------------------------------------------------------------
+class Purchase(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    recorded_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+
+    quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    date = models.DateTimeField()
+
+    supplier = models.CharField(max_length=255, null=True, blank=True)
+    invoice_number = models.CharField(max_length=100, null=True, blank=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+	indexes = [
+	    models.Index(fields=['tenant', 'item']),
+	    models.Index(fields=['tenant', 'date']),
+	]
+
+    def clean(self):
+    
+	    if self.quantity <= 0:
+	       raise ValidationError("Quantity must be positive")
+    
+	    if self.item.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+
+	    if self.recorded_by.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+		
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+            
+            
+---------------------------------------------------------------------------------------
+
+class Usage(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    used_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+
+    quantity_used = models.DecimalField(max_digits=10, decimal_places=2)
+
+    used_at = models.DateTimeField()
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+	    indexes = [
+		models.Index(fields=['tenant', 'item']),
+		models.Index(fields=['tenant', 'used_at']),
+	    ]
+
+    def clean(self):
+    
+	    if self.quantity_used <= 0:
+		raise ValidationError("Quantity Usage must be positive")
+		       
+	    if self.item.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+
+	    if self.used_by.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+		
+     def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+            
+            
+            
+---------------------------------------------------------------------------------------
+from django.db import models
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+
+class Shift(models.Model):
+    opened_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+    closed_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT, null=True, blank=True)
+
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('open', 'Open'), ('closed', 'Closed')],
+        default='open'
+    )
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    notes = models.TextField(blank=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant'],
+                name='shift_open_per_tenant_idx',
+                condition=models.Q(status='open')
+            ),
+            models.Index(fields=['tenant', 'opened_at'], name='shift_tenant_date_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant'],
+                name='one_open_shift_per_tenant',
+                condition=models.Q(status='open')
+            )
+        ]
+
+    def clean(self):
+        if self.opened_by and self.opened_by.tenant_id != self.tenant_id:
+            raise ValidationError("Opened_by must belong to same tenant")
+
+        if self.closed_by and self.closed_by.tenant_id != self.tenant_id:
+            raise ValidationError("Closed_by must belong to same tenant")
+
+    def close(self, user):
+        if self.status == 'closed':
+            raise Exception("Shift already closed")
+
+        self.status = 'closed'
+        self.closed_by = user
+        self.closed_at = timezone.now()
+        self.save()
+        
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.tenant.name} - {self.status}"
+
+

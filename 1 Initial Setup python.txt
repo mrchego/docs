@@ -1,0 +1,254 @@
+# 1. Initial Setup
+python --version
+git --version
+docker --version
+docker compose version
+pip install uv
+pip install cookiecutter
+cookiecutter https://github.com/cookiecutter/cookiecutter-django
+# Answer the questions (project name, domain, etc.)
+
+# 2. Navigate to project and sync dependencies
+cd your-project-name
+uv venv
+source .venv/bin/activate
+uv sync
+
+# 3. Install additional packages
+uv add cloudinary django-cloudinary-storage
+
+# 4. Build the Docker images
+docker compose -f docker-compose.local.yml build
+
+# 5. Start the containers (PostgreSQL, Redis, etc.)
+docker compose -f docker-compose.local.yml up -d
+# Wait 10-15 seconds for databases to be ready
+
+# 6. Create and apply migrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py makemigrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py migrate
+
+# 7. Create superuser (BEFORE configuring external services)
+docker compose -f docker-compose.local.yml run --rm django python manage.py createsuperuser
+
+# 8. Stop containers
+docker compose -f docker-compose.local.yml down
+
+# 9. Update local.yaml for  Postgres (Change Port )
+postgres:
+    build:
+      context: .
+      dockerfile: ./compose/production/postgres/Dockerfile
+    image: restaurant_inventory_system_production_postgres
+    container_name: restaurant_inventory_system_local_postgres
+    ports:
+    - "5433:5432"
+    volumes:
+      - restaurant_inventory_system_local_postgres_data:/var/lib/postgresql/18/docker
+      - restaurant_inventory_system_local_postgres_data_backups:/backups
+    env_file:
+      - ./.envs/.local/.postgres
+
+docker compose -f docker-compose.local.yml up -d
+
+# 10. In pgadin 4 register
+localhost
+5433
+postgres
+debug
+debug
+      
+
+STATICFILES_STORAGE = "cloudinary_storage.storage.StaticHashedCloudinaryStorage"
+Celery monitoring dashboard -> http://localhost:5555
+Mail testing: http://localhost:8025
+docker compose -f docker-compose.production.yml exec django python manage.py shell
+
+# 9. Configure environment variables
+# Edit .envs/.local/.django and .envs/.local/.postgres
+
+send_mail(
+    "Test email",
+    "Hello from Django + Brevo",
+    "noreply@yourdomain.com",
+    ["your@email.com"],
+)
+------------------DELETE DOCKER CONTAINERS DUE TO SPACE ----------------
+# Stop all running containers
+docker compose -f docker-compose.local.yml down
+
+# Remove all containers (including stopped ones)
+docker container prune -f
+
+# Remove all images
+docker image prune -a -f
+
+# Or more aggressively, remove everything:
+docker system prune -a --volumes -f
+------------------DELETE DOCKER CONTAINERS DUE TO SPACE ----------------
+
+
+
+Adding An App in Cookie-Cutter Django 
+mkdir apps in the main directory 
+make the folder of the app you want to create (core)
+docker compose -f docker-compose.local.yml run --rm django python manage.py startapp tenants cookie_multitenant/tenants
+config/settings/base.py
+LOCAL_APPS = [
+    "apps.core",
+]
+change apps/core/apps.py ->  name = "apps.core"
+docker compose -f docker-compose.local.yml run --rm django python manage.py makemigrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py migrate
+docker compose -f docker-compose.local.yml up
+
+# ------------------------------WHY THIS FILE WAS MADE------------------------------
+
+
+ i know what each function does but why was apps/core/utils/json_serializer.py created , whats itspurpose and what problem does it solve in the saleor project 
+ 
+ 
+docker compose -f docker-compose.local.yml run --rm django python manage.py createsuperuser
+
+# ------------------------------INSTALLING GRAPHENE IN COOKIE-CUTTER DJANGO PROJECT------------------------------
+uv add graphene-django
+uv sync
+if up ->docker compose -f docker-compose.local.yml down
+docker compose -f docker-compose.local.yml build
+config/settings/base.py ->
+THIRD_PARTY_APPS = [
+    "crispy_forms",
+    "crispy_bootstrap5",
+    "allauth",
+    "allauth.account",
+    "allauth.mfa",
+    "allauth.socialaccount",
+    "django_celery_beat",
+    "graphene_django",
+]
+->
+docker compose -f docker-compose.local.yml up
+
+------------------------------INSTALLING DJANGO GRAPHQL JWT
+uv add django-graphql-jwt
+uv sync
+if up ->docker compose -f docker-compose.local.yml down
+docker compose -f docker-compose.local.yml build
+config/settings/base.py ->
+GRAPHENE = {
+    "SCHEMA": "config.schema.schema",
+    "MIDDLEWARE": [
+        "graphql_jwt.middleware.JSONWebTokenMiddleware",
+    ],
+}
+
+GRAPHQL_JWT = {
+    "JWT_VERIFY_EXPIRATION": True,
+    "JWT_LONG_RUNNING_REFRESH_TOKEN": True,
+}
+docker compose -f docker-compose.local.yml up
+docker compose -f docker-compose.local.yml run --rm django python manage.py makemigrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py migrate
+------------------------------config/schema
+import graphene
+import graphql_jwt
+
+from apps.books.schema import Query as BooksQuery
+from apps.quizzes.schema import Mutation as QuizzesMutation
+from apps.quizzes.schema import Query as QuizzesQuery
+
+class Query(
+    BooksQuery,
+    QuizzesQuery,
+    graphene.ObjectType,
+):
+    pass
+
+
+class Mutation(
+    QuizzesMutation,
+    graphene.ObjectType,
+    ):
+    token_auth = graphql_jwt.ObtainJSONWebToken.Field()
+    verify_token = graphql_jwt.Verify.Field()
+    refresh_token = graphql_jwt.Refresh.Field()
+
+
+schema = graphene.Schema(
+    query=Query,
+    mutation=Mutation,
+)
+
+
+------------------------------INSTALLING DJANGO GRAPHQL AUTH
+uv add django-graphql-auth
+uv sync
+if up ->docker compose -f docker-compose.local.yml down
+docker compose -f docker-compose.local.yml build
+config/settings/base.py ->
+
+THIRD_PARTY_APPS = [
+    "crispy_forms",
+    "crispy_bootstrap5",
+    "allauth",
+    "allauth.account",
+    "allauth.mfa",
+    "allauth.socialaccount",
+    "django_celery_beat",
+    "graphene_django",
+    "graphql_auth",
+    "graphql_jwt.refresh_token.apps.RefreshTokenConfig",
+]
+
+GRAPHQL_AUTH = {
+    "LOGIN_ALLOWED_FIELDS": ["username", "email"],
+    "VERIFY_EMAIL_MUTATION": True,
+    "SEND_ACTIVATION_EMAIL": False,
+    "SEND_PASSWORD_RESET_EMAIL": False,
+}
+docker compose -f docker-compose.local.yml up
+docker compose -f docker-compose.local.yml run --rm django python manage.py makemigrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py migrate
+------------------------------config/schema
+import graphene
+import graphql_auth
+import graphql_jwt
+
+from apps.books.schema import Query as BooksQuery
+from apps.quizzes.schema import Mutation as QuizzesMutation
+from apps.quizzes.schema import Query as QuizzesQuery
+
+
+class Query(
+    BooksQuery,
+    QuizzesQuery,
+    graphene.ObjectType,
+):
+    pass
+
+
+class Mutation(
+    QuizzesMutation,
+    graphene.ObjectType,
+):
+    # GraphQL Auth
+    register = graphql_auth.Register.Field()
+    verify_account = graphql_auth.VerifyAccount.Field()
+
+    # Login / JWT
+    token_auth = graphql_jwt.ObtainJSONWebToken.Field()
+    refresh_token = graphql_jwt.Refresh.Field()
+    revoke_token = graphql_jwt.Revoke.Field()
+
+    # Password reset
+    password_reset = graphql_auth.PasswordReset.Field()
+    password_change = graphql_auth.PasswordChange.Field()
+
+    # Email changes
+    update_account = graphql_auth.UpdateAccount.Field()
+
+
+schema = graphene.Schema(
+    query=Query,
+    mutation=Mutation,
+)

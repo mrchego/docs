@@ -1,0 +1,132 @@
+KITCHEN POS
+
+Sales -> Orders , Payments, Reasons
+Orders -> Customer , Reference No, Branch , Type, Status, Payment Status, Total, Created at  -> Actions -> Show Order, Edit  Order , Cancel  Order
+Payments -> Order No, Branch, Cashier, Method, Amount, Created at -> No Actions
+Reasons -> Name, Type,Activation, Created at,Updated at -> Actions ->Create Reason, Edit Reason, Delete Reason
+
+POS -> Registers, Sessions, Cash Movements
+Registers -> Name, Branch, Code, Activation, Createdat, Updated at  -> Actions -> Create Register, Edit Register, Delete Register
+Sessions -> POS Register, Branch, Opened by, Closed by, status, Opened At, Closed At   -> Actions ->Open Session, Show Session, Cash Movements, Close Session
+Cash Movements -> Register, Branch , Direction, Reason, Balance Before, Amount, Balance After, Occurred at -> No Actions
+
+Menus -> All Menus, Online Menus, Categories -> Products -> Options 
+All Menus  ->  Name, Branch, Activation,Created at,Updated at -> Actions ->Create Menu,  Edit Menu, Delete Menu
+Online Menus ->  Name, Branch, Menu, Slug, Activation, Qrcode, Created at,Updated at -> Actions -> Create Online Menu,-> Edit Online Menu, Delete Online Menu
+Categories -> sidebar of categories -> Add Root Category, Add Sub Category,   -> Actions ->  Delete and Update
+Products ->  Thumbnail(Image), Name, Price, Activation, Created at,Updated at -> Actions ->Create Product,  Edit Product, Delete Product
+Options  -> Name, Branch, Type, Created at,Updated at -> Actions ->Create Option , Edit Option, Delete Option
+
+Branches -> Name, Contact, Regional, Location, Status , Created at,Updated at -> Actions ->Create Branch, Edit Branch, Delete Branch
+
+Seating Plan -> Tables, Table Merges , Zones, Floors
+Tables -> Name, Branch, Floor, Zone, Capacity, Status, QR Code, Activation, Created at,Updated at -> Actions ->Create Table, Show Table , Edit Table, Delete Table
+Table Merges -> Branch, Created By, Closed By, Members, Type, Closed At, Created at,Updated at -> No Actions
+Zones -> Name, Branch, Floor, Activation,Created at,Updated at -> Actions ->Create Zone, Edit Zone, Delete Zone
+Floors -> Name , Branch, Activation, Created at,Updated at -> Actions ->Create Floor, Edit Floor, Delete Floor
+
+Inventory -> Analytics , Units, Suppliers, Ingredients, Stock Movements, Purchases
+Analytics -> Chats
+Units -> Name, Symbol, Type, Created at,Updated at -> Actions ->Create Unit, Edit Unit, Delete Unit
+Suppliers -> Name, Branch, Phone, Email, Created at,Updated at ->  Actions ->Create Supplier, Edit Supplier, Delete Supplier
+Ingredients -> Name,  Branch, Current Stock, Alert Quantity, Unit, Cost Per Unit,  Created at,Updated at ->  Actions ->Create Ingredient, Edit Ingredient, Delete Ingredient
+Stock Movements -> Branch, Ingredient, Type, Quantity, Created at,Updated at ->  Actions ->Create Stock Movements,Show Stock Movements ,Edit Stock Movements, Stock Movements
+Purchases -> Reference No, Branch, Supplier, Total, Status, Expected At, Created at  ->  Actions ->Create Purchase,Show Purchase , Edit Purchase, Mark as received,Delete Purchase
+
+Promotions -> Discounts, Vouchers
+Discounts -> Name, Branch, Type, Value, Used, Activation, Created at,Updated at ->  Actions ->Create Discount, Edit Discount, Delete Discount
+Vouchers -> Name, Branch, Code, Type, Value, Used, Activation, Created at,Updated at ->  Actions ->Create Voucher, Edit Voucher, Delete Voucher
+
+Loyalty -> Programs, Tiers, Rewards, Promotions, Customers, Gifts, Transactions
+Programs ->  Name, Earnings, Redemption, Minimum Redeem, Points Expire After, Status, Created at,Updated at ->  Actions ->Create Program, Edit Program, Delete Program
+Tiers -> Icon, Name, Program, Minimum Spend, Multiplier, Status, Created at,Updated at ->  Actions ->Create Tier, Edit Tier, Delete Tier
+Rewards ->  Icon, Name, Program, Type, Points, Redeemed, Customer, Status, Created at,Updated at ->  Actions ->Create Reward, Edit Reward, Delete Reward
+Promotions -> Name, Program, Type, Value, Used, Customers, Status , Customer, Status, Created at,Updated at ->  Actions ->Create Promotion, Edit Promotion, Delete Promotion
+Customers -> Customer, Program, Tier, Point Balance, Lifetime Points, Last Earned At, Last Redeemed At, Created At -> No Actions
+Gifts -> Customer, Program, Reward, Status, Type, Point Spent,Valid Until, Used At, Created at
+Transactions -> Customer, Description, Type, Points, Amount, Created At -> No Actions
+ 
+Printers -> Name, Branch, Role, Connection Type , Activation Created at,Updated at ->  Actions ->Create Printer, Edit Printer, Delete Printer
+
+System -> Users, Customes, Roles
+Users ->Avatar ,Name, Role, Branch, Phone, Email, Status
+
+
+CREATE USER mrchego WITH PASSWORD 'Abujubaby';
+ALTER ROLE mrchego SET client_encoding TO 'utf8';
+ALTER ROLE mrchego SET default_transaction_isolation TO 'read committed';
+ALTER ROLE mrchego SET timezone TO 'UTC';
+
+
+JUICE SALES REPORT
+
+Juice Sales
+
+Pineapple & Mint Juice — 1 cups × 180 = 180
+
+MangoPassion Juice — 1 cup × 200 = 200
+
+Total Juice Sales Value
+180 + 200 = 380
+
+Pending Payments
+
+Tuesday pending payment — 180
+
+Wednesday pending payment — 180
+
+Thursday pending payment — 540
+
+Total Pending Payments
+180 + 180 + 540 = 900
+
+Final Total
+
+Current juice sales — 380
+Pending payments — 900
+
+Grand Total
+900 + 380 = 1280
+
+Final Status
+
+All juice sales have been recorded and accounted for.
+Total recorded amount: 1280
+
+
+JUICE SALES REPORT
+
+Juice Sales
+
+Pineapple & Mint Juice — 1 cups × 180 = 180
+
+Mango Juice — 1 cup × 180 = 180
+
+Total Juice Sales Value
+180 + 180 = 360
+
+Pending Payments
+
+Tuesday pending payment — 180
+
+Wednesday pending payment — 180
+
+Thursday pending payment — 540
+
+Friday pending payment — 380
+
+Total Pending Payments
+180 + 180 + 540 + 380 = 1280
+
+Final Total
+
+Current juice sales — 360
+Pending payments — 1280
+
+Grand Total
+1280 + 360 = 1640
+
+Final Status
+
+All juice sales have been recorded and accounted for.
+Total recorded amount: 1640

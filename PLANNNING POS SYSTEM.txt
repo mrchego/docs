@@ -1,0 +1,1499 @@
+PLANNNING POS SYSTEM
+
+
+
+am creating a project using django and django ninja as a restful api as a backend on the frontend am using nextjs with tsx, shadcn , cookies ,next server and a proxy i want to create a complete Point of Sale system(POS) -> i have done my reserch in my database this are all the table am gonna use
+
+
+accounts
+id
+
+bank_name
+
+branch_name
+
+account_number
+
+slug
+
+date
+
+note
+
+status
+
+created_at
+
+updated_at
+
+created_by
+
+
+account_transactions
+id
+
+reason
+
+slug
+
+amount
+
+Type
+
+cheque_no
+
+receipt_no
+
+transaction_date
+
+note
+
+status
+
+created_at
+
+updated_at
+
+account_id
+
+created_by
+
+
+adjustment_products
+id
+
+type
+
+purchase_price
+
+quantity
+
+created_at
+
+updated_at
+
+adjustment_id
+
+product_id
+
+assets
+id -> name -> slug  -> asset_cost -> depreciation -> depreciation_type ->salvage_value -> useful_life ->daily_depreciation -> note -> image_path -> date -> expire_date -> status -> created_at -> updated_at -> cat_id -> created_by 
+
+
+asset_types
+id ->name -> slug -> note -> status  -> created_at -> updated_at
+
+balance_transfer
+id -> reason -> slug -> amount -> date  -> note -> status -> created_at -> updated_at -> debit_id -> credit_id -> created_by
+
+brands
+id -> name -> slug -> code -> image -> note  -> status -> created_at -> updated_at
+
+clients
+id -> name -> client_id -> slug -> email -> phone -> developer(company_name) -> address -> status -> image_path ->  created_at -> updated_at
+
+currencies
+id -> name -> slug -> code -> symbol -> position -> note -> status ->  created_at -> updated_at
+
+departments
+id -> name -> slug -> note -> status ->  created_at -> updated_at
+
+employees
+id -> name -> emp_id -> slug -> designation -> salary -> commission -> mobile_number -> birth_date -> gender -> blood_group -> religion -> appointment_date -> joining_date -> address -> status -> image_path ->  created_at -> updated_at -> department_id -> user_id 
+
+expenses
+id -> reason -> slug -> date -> note -> status -> image_path -> created_at -> updated_at -> sub_cat_id -> transaction_id -> created_by 
+
+expense_categories
+id -> name -> code -> slug -> note -> status -> created_at -> updated_at 
+
+expense_sub_categories
+id -> name -> code -> slug -> note -> status -> created_at -> updated_at -> exp_id 
+
+inventory_adjustments
+id -> reason -> slug -> code -> date -> note -> status -> created_at -> updated_at ->created_by 
+
+invoices 
+id -> invoice_no -> slug  -> reference -> transport -> discount_type -> discount -> sub_total -> po_reference -> payment_terms -> delivery_place -> invoice_date -> note -> status -> is_paid -> created_at -> updated_at -> client_id -> tax_id ->created_by
+
+invoice_payments 
+id -> slug -> amount -> discount -> date -> note -> status  -> created_at -> updated_at -> invoice_id -> transaction_id -> created_by
+
+invoice_products
+id -> quantity  -> purchase_price -> sale_price -> unit_cost -> tax_amount -> created_at -> updated_at ->  invoice_id  -> product_id 
+
+invoice_returns
+id -> return_no -> reason -> slug -> total_return -> date -> note -> status -> created_at -> updated_at -> invoice_id -> transaction_id -> created_by
+
+invoice_return_products
+id -> sale_price -> purchase_price -> quantity  -> created_at -> updated_at -> return_id -> product_id
+
+loans
+id -> reason -> slug -> reference_no -> loan_type -> interest -> payable -> payment_type -> duration -> date -> note -> status -> is_paid -> image_path -> created_at -> updated_at -> authority_id -> transaction_id -> created_by 
+
+loan_authorities
+id -> name -> slug -> email -> contact_number -> cc_limit -> address -> note -> status -> created_at -> updated_at 
+
+loan_payments
+id -> reference_no -> slug -> amount -> interest -> date -> note -> status -> image_path ->  created_at -> updated_at -> loan_id -> transaction_id -> created_by 
+
+non_invoice_payments
+id -> slug -> amount -> type -> date -> note -> status ->  created_at -> updated_at -> client_id -> transaction_id -> created_by
+
+non_purchase_payments
+id -> slug -> amount -> type -> date -> note -> status ->  created_at -> updated_at -> supplier_id -> transaction_id -> created_by
+
+oauth_providers
+id -> user_id -> provider -> provider_user_id -> access_token -> refresh_token -> created_at -> updated_at
+
+password_resets
+email -> token  -> created_at
+
+payment_methods
+id -> name -> slug -> note ->  status ->  created_at -> updated_at
+
+payrolls
+id -> slug -> salary_month -> deduction_reason -> deduction_amount -> mobile_bill -> food_bill -> bonus -> commission -> advance -> festival_bonus -> travel_allowance -> others -> salary_date -> note -> status -> image_path -> created_at -> updated_at -> employee_id -> transaction_id -> created_by
+
+products
+id -> name -> slug -> code -> model -> barcode_symbology -> tax_type -> purchase_price -> regular_price -> discount -> inventory_count -> alert_qty -> note -> status -> image_path -> created_at -> updated_at -> sub_cat_id -> brand_id -> unit_id -> tax_id
+
+product_categories
+id -> name -> slug -> code -> note -> status -> created_at -> updated_at
+
+product_sub_categories
+id -> name -> slug -> code -> note -> status -> created_at -> updated_at -> cat_id
+
+purchases
+id -> purchase_no -> slug -> discount -> transport -> sub_total -> po_reference -> payment_terms -> po_date -> purchase_date -> note -> status -> is_paid -> created_at -> updated_at -> supplier_id -> tax_id -> created_by
+
+purchase_payments
+id ->  slug -> amount -> discount -> date -> note -> status -> purchase_id -> transaction_id -> created_by -> created_at -> updated_at
+
+purchase_products
+id -> quantity -> purchase_price -> unit_cost -> tax_amount -> created_at -> updated_at -> purchase_id -> product_id
+
+purchase_returns
+id -> reason -> slug -> code -> total_return -> date -> note -> status -> created_at -> updated_at -> purchase_id -> transaction_id -> created_by 
+
+purchase_return_products
+id ->  purchase_price -> quantity -> created_at -> updated_at -> return_id -> product_id  
+
+quotations
+id -> quotation_no -> slug -> reference -> transport -> discount_type -> discount -> total_tax -> sub_total -> po_reference -> payment_terms -> delivery_place -> quotation_date -> note -> status -> created_at -> updated_at -> client_id -> tax_id  -> created_by 
+
+
+quotation_products
+id -> quantity -> purchase_price -> sale_price -> unit_cost -> tax_amount -> created_at -> updated_at ->quotation_id  -> product_id 
+
+roles
+id -> name -> slug ->  created_at -> updated_at
+
+role_permission
+role_id -> permission_id 
+
+salary_increments
+id -> reason -> slug ->  increment_amount ->  increment_date -> note -> status -> created_at -> updated_at -> employee_id -> created_by 
+
+suppliers
+id -> name -> slug -> supplier_id -> email -> phone -> company_name -> address -> status -> image_path -> created_at -> updated_at  
+
+units
+id -> name -> slug -> code -> note  -> status -> created_at -> updated_at
+
+user_permission
+user_id -> permission_id 
+
+user_role
+user_id -> role_id   -> i have  a setup plan  -> this is my plan  ->
+
+
+🏗 Step 1: Core Authentication & Authorization
+
+Before touching POS features, set up users and roles so everything else can plug into permissions.
+
+Tables:
+
+users (Django default auth user or custom)
+
+roles
+
+role_permission
+
+user_role
+
+user_permission
+
+oauth_providers
+
+password_resets
+
+Relationships:
+
+user_role: many-to-many between users and roles.
+
+role_permission: many-to-many between roles and permissions.
+
+user_permission: user-specific overrides.
+
+🏗 Step 2: Master Data (static/foundation)
+
+These are lookup tables that everything else references.
+
+Tables:
+
+departments (for employees)
+
+units (e.g., pcs, kg)
+
+currencies
+
+brands
+
+product_categories
+
+product_sub_categories → FK to product_categories
+
+expense_categories
+
+expense_sub_categories → FK to expense_categories
+
+asset_types
+
+payment_methods
+
+Relationships:
+
+products.unit_id → units.id
+
+products.brand_id → brands.id
+
+products.sub_cat_id → product_sub_categories.id
+
+product_sub_categories.cat_id → product_categories.id
+
+🏗 Step 3: Human Resources (People)
+
+Needed for payroll, sales tracking, and user assignments.
+
+Tables:
+
+employees → FK to departments, users
+
+clients (customers)
+
+suppliers
+
+🏗 Step 4: Products & Inventory
+
+Now we build the core POS items.
+
+Tables:
+
+products
+
+inventory_adjustments
+
+adjustment_products → FK to inventory_adjustments, products
+
+🏗 Step 5: Accounting Foundation
+
+You need money flow before invoices/purchases.
+
+Tables:
+
+accounts
+
+account_transactions → FK to accounts
+
+balance_transfer → FK to debit/credit accounts
+
+payment_methods
+
+🏗 Step 6: Sales (POS Core)
+
+Now the revenue-generating side.
+
+Tables:
+
+invoices → FK to clients, tax_id
+
+invoice_products → FK to invoices, products
+
+invoice_payments → FK to invoices, account_transactions
+
+invoice_returns
+
+invoice_return_products
+
+🏗 Step 7: Purchases (Supply Side)
+
+Handle suppliers and stock inflows.
+
+Tables:
+
+purchases → FK to suppliers, tax_id
+
+purchase_products → FK to purchases, products
+
+purchase_payments → FK to purchases, account_transactions
+
+purchase_returns
+
+purchase_return_products
+
+🏗 Step 8: Quotations
+
+Optional pre-sale step.
+
+Tables:
+
+quotations → FK to clients
+
+quotation_products
+
+🏗 Step 9: Expenses & Payroll
+
+Handle cost of running the business.
+
+Tables:
+
+expenses → FK to expense_sub_categories, account_transactions
+
+payrolls → FK to employees, account_transactions
+
+salary_increments
+
+🏗 Step 10: Loans & Liabilities
+
+Extra financial management.
+
+Tables:
+
+loans
+
+loan_authorities
+
+loan_payments
+
+🏗 Step 11: Assets & Depreciation
+
+Track fixed assets.
+
+Tables:
+
+assets → FK to asset_types
+
+asset_types
+
+🏗 Step 12: Non-Invoice Payments
+
+Catch-all payments not tied directly to invoices/purchases.
+
+Tables:
+
+non_invoice_payments → FK to clients, account_transactions
+
+non_purchase_payments → FK to suppliers, account_transactions  ->Key Relationships (summary)
+
+Users ↔ Roles ↔ Permissions
+
+Products ↔ Brands / Categories / Units
+
+Invoices ↔ Clients / Products / Payments / Returns
+
+Purchases ↔ Suppliers / Products / Payments / Returns
+
+Accounts ↔ Transactions ↔ Payments
+
+Expenses ↔ Categories / Transactions
+
+Employees ↔ Departments / Users / Payroll
+
+Assets ↔ Asset Types
+
+Loans ↔ Loan Authorities / Transactions  -> Creation Order
+
+Auth & Permissions
+
+Master Data (categories, brands, units, etc.)
+
+People (employees, clients, suppliers)
+
+Products & Inventory
+
+Accounts & Transactions
+
+Sales (invoices, returns, payments)
+
+Purchases (purchases, returns, payments)
+
+Quotations
+
+Expenses & Payroll
+
+Loans
+
+Assets
+
+Non-Invoice/Non-Purchase Payments  -> i want my system to be a fully Role Based Access Control (RBAC) -> i am in step one i have created a startapp called accounts  and i will share  the code next
+
+
+dashboard/accountant,dashboard/admin,dashboard/developer,dashboard/hr_manager,dashboard/inventory_manager,dashboard/owner,dashboard/purchase_manager,dashboard/sale_manager,dashboard/staff -> for the  the solouser he will have access to the dashboard/page but it will only have data of their own -> am going to show my backend implementstion on role and permissions  then  frontend implementstion on role and permissions  -> authProvider, global sidebar and navbar
+
+
+
+i have a question about this-> authprovider -> "use client";
+
+import { RoleKey, RolePermissions, RoleRoutes, Roles } from "@/lib/roles";
+import { ReactNode, useContext, useEffect, useState } from "react";
+import { createContext } from "react";
+
+interface AuthProviderProps {
+  children: ReactNode;
+}
+
+interface User {
+  username: string;
+  email?: string;
+  avatar?: string;
+}
+
+// Define what the AuthContext will contain
+interface AuthContextType {
+  isAuthenticated: boolean;
+  loading: boolean;
+  user: User | null;
+  roles: string[];
+  permissions: string[];
+  login: (username: string, avatar?: string) => Promise<void>;
+  logout: () => Promise<void>;
+  getDashboardRoute: () => string;
+  updateProfile: (username?: string, avatar?: string) => void;
+}
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+const PROFILE = "/api/profile";
+const LOGOUT = "/api/logout";
+
+export function AuthProvider({ children }: AuthProviderProps) {
+  const [user, setUser] = useState<User | null>(null);
+  const [roles, setRoles] = useState<RoleKey[]>([]);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  // ==========================
+  // FETCH USER PROFILE
+  // ==========================
+  async function fetchProfile() {
+    try {
+      const res = await fetch(PROFILE, { method: "GET" });
+      if (!res.ok) throw new Error("Failed to fetch profile");
+      const data = await res.json();
+      setUser({
+        username: data.username,
+        email: data.email,
+        avatar: data.avatar,
+      });
+
+      // Backend roles/permissions take priority
+      const userRoles = (data.roles || []).filter((r: string): r is RoleKey =>
+        Object.values(Roles).includes(r as RoleKey)
+      );
+      const userPermissions = data.permissions || [];
+
+      // If backend didn’t send permissions, use frontend RolePermissions as fallback
+      if (userRoles.length && userPermissions.length === 0) {
+        const merged: string[] = userRoles.flatMap(
+          (role: RoleKey) => RolePermissions[role] ?? []
+        );
+        setPermissions([...new Set(merged)]);
+      } else {
+        setPermissions(userPermissions);
+      }
+
+      setRoles(userRoles);
+    } catch (err) {
+      setUser(null);
+      setRoles([]);
+      setPermissions([]);
+      console.error("Profile fetch failed:", err);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+
+
+  async function login(username: string, avatar?: string) {
+    setUser({ username, avatar });
+    await fetchProfile(); // Load roles and permissions after cookie is set
+  }
+
+  // ==========================
+  // LOGOUT
+  // ==========================
+  async function logout() {
+    try {
+      await fetch(LOGOUT, { method: "POST" });
+    } catch (err) {
+      console.error("Logout failed:", err);
+    }
+    setUser(null);
+    setRoles([]);
+    setPermissions([]);
+  }
+
+  // ==========================
+  // PROFILE UPDATE
+  // ==========================
+  function updateProfile(newUsername?: string, newAvatar?: string) {
+    setUser((prev) => ({
+      ...prev!,
+      username: newUsername ?? prev?.username ?? "",
+      avatar: newAvatar ?? prev?.avatar,
+    }));
+  }
+
+  // ==========================
+  // INITIAL LOAD
+  // ==========================
+  useEffect(() => {
+    fetchProfile();
+  }, []);
+
+  // ==========================
+  // HELPER: Redirect by role
+  // ==========================
+  function getDashboardRoute(): string {
+    if (!roles.length) return "/";
+    const mainRole = roles[0];
+    return RoleRoutes[mainRole as keyof typeof RoleRoutes] || "/";
+  }
+
+  return (
+    <AuthContext.Provider
+      value={{
+        isAuthenticated: !!user,
+        loading,
+        user,
+        roles,
+        permissions,
+        login,
+        logout,
+        getDashboardRoute,
+        updateProfile,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used within an AuthProvider");
+  return context;
+}
+-> api/profile/route.ts -> import { getToken } from "@/lib/auth";
+import { DJANGO_API_ENDPOINT } from "@/config/default";
+import { NextResponse } from "next/server";
+
+const DJANGO_PROFILE_URL = `${DJANGO_API_ENDPOINT}/accounts/me`;
+
+export async function GET() {
+  const token = await getToken();
+  if (!token) {
+    return NextResponse.json(
+      { success: false, error: "Not authenticated" },
+      { status: 401 }
+    );
+  }
+
+  const res = await fetch(DJANGO_PROFILE_URL, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  const data = await res.json();
+  return NextResponse.json(data, { status: res.status });
+}
+-> in the backend i have this ->@router.get("/me", auth=helpers.api_auth_user_required)
+def get_profile(request):
+    user = request.user
+
+    roles = list(
+        user.user_roles.select_related("role").values_list("role__name", flat=True)
+    )
+    all_permissions = sorted(get_all_user_permissions(user))
+
+    return {
+        "username": user.username,
+        "email": user.email,
+        "avatar": request.build_absolute_uri(user.avatar.url) if user.avatar else None,
+        "roles": roles,
+        "permissions": all_permissions,
+    }-> auth=helpers.api_auth_user_required it need the userto be authenticated so it gives this error
+    
+    
+    
+    
+
+
+
+am at this part -> Fill visible fields in AppSidebar  using roles and permissions from the backend  ->from django.apps import AppConfig
+from django.conf import settings
+from django.db.models.signals import post_migrate
+from django.utils.text import slugify
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class AccountsConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "accounts"
+
+    def ready(self):
+        from django.db.utils import OperationalError, ProgrammingError
+        from accounts.models import (
+            CustomUser,
+            Role,
+            Permission,
+            UserRole,
+            RolePermission,
+        )
+
+        def seed_roles_permissions_and_developer(sender, **kwargs):
+            dev_email = getattr(settings, "DEVELOPER_EMAIL", None)
+            dev_password = getattr(settings, "DEVELOPER_DEFAULT_PASSWORD", None)
+
+            # ============================
+            # DEFAULT PERMISSIONS
+            # ============================
+            default_permissions = [
+                # General system-level
+                ("view_dashboard", "Can view dashboard"),
+                ("manage_users", "Can create/update/delete users"),
+                ("manage_roles", "Can manage roles and permissions"),
+                ("manage_settings", "Can manage organization/system settings"),
+                # Financial
+                ("view_financials", "Can view financial reports"),
+                ("manage_accounts", "Can manage bank accounts and transactions"),
+                ("manage_expenses", "Can add/update/delete expenses"),
+                ("manage_payroll", "Can manage employee payrolls"),
+                # Sales
+                ("view_clients", "Can view clients"),
+                ("manage_clients", "Can create/update/delete clients"),
+                ("manage_invoices", "Can create/update/delete invoices"),
+                ("manage_quotations", "Can create/update/delete quotations"),
+                ("manage_invoice_returns", "Can handle invoice returns"),
+                # Purchases
+                ("manage_suppliers", "Can manage suppliers"),
+                ("manage_purchases", "Can create/update/delete purchases"),
+                ("manage_purchase_returns", "Can handle purchase returns"),
+                # HR
+                ("manage_employees", "Can manage employees"),
+                ("manage_departments", "Can manage departments"),
+                # Inventory
+                ("view_products", "Can view products"),
+                ("manage_products", "Can add/update/delete products"),
+                ("manage_categories", "Can manage product categories"),
+                ("manage_brands", "Can manage product brands"),
+                ("manage_adjustments", "Can perform inventory adjustments"),
+                # Reports
+                ("view_reports", "Can view reports"),
+            ]
+
+            # ============================
+            # DEFAULT ROLES
+            # ============================
+            default_roles = [
+                {
+                    "name": "Developer",
+                    "slug": "developer",
+                    "description": "System developer with full backend + database access.",
+                },
+                {
+                    "name": "Owner",
+                    "slug": "owner",
+                    "description": "Full system control (organization creator).",
+                },
+                {
+                    "name": "Admin",
+                    "slug": "admin",
+                    "description": "Manages all except deleting org or owner.",
+                },
+                {
+                    "name": "Accountant",
+                    "slug": "accountant",
+                    "description": "Manages financials and reports.",
+                },
+                {
+                    "name": "Sales Manager",
+                    "slug": "sales_manager",
+                    "description": "Handles clients, invoices, quotations.",
+                },
+                {
+                    "name": "Purchase Manager",
+                    "slug": "purchase_manager",
+                    "description": "Handles suppliers, purchases, and returns.",
+                },
+                {
+                    "name": "HR Manager",
+                    "slug": "hr_manager",
+                    "description": "Manages employees, payroll, departments.",
+                },
+                {
+                    "name": "Inventory Manager",
+                    "slug": "inventory_manager",
+                    "description": "Manages stock, categories, brands, and adjustments.",
+                },
+                {
+                    "name": "Staff",
+                    "slug": "staff",
+                    "description": "Limited operational access.",
+                },
+                {
+                    "name": "Solo User",
+                    "slug": "solo_user",
+                    "description": "Individual user (no organization).",
+                },
+            ]
+
+            if not dev_email or not dev_password:
+                return  # developer credit not configured
+
+            try:
+
+                # ============================
+                # Create Permissions
+                # ============================
+                for code, desc in default_permissions:
+                    Permission.objects.get_or_create(
+                        code=code, defaults={"description": desc}
+                    )
+                logger.info("Default permissions ensured")
+
+                for role_data in default_roles:
+                    slug = role_data.get("slug") or slugify(role_data["name"])
+                    Role.objects.get_or_create(
+                        name=role_data["name"],
+                        defaults={
+                            "slug": slug,
+                            "description": role_data["description"],
+                        },
+                    )
+
+                logger.info("Default roles ensured")
+
+                # ============================
+                # Assign Permissions to Roles
+                # ============================
+                def assign_permissions(role_name, codes):
+                    try:
+                        role = Role.objects.get(name=role_name)
+                        for code in codes:
+                            perm = Permission.objects.get(code=code)
+                            RolePermission.objects.get_or_create(
+                                role=role, permission=perm
+                            )
+                    except Exception as e:
+                        logger.info(f"Error assigning permissions to {role_name}: {e}")
+
+                # full access
+                all_perm = [p[0] for p in default_permissions]
+                assign_permissions("Developer", all_perm)
+                assign_permissions("Owner", all_perm)
+
+                # Admin (almost full)
+                assign_permissions(
+                    "Admin",
+                    [
+                        "view_dashboard",
+                        "manage_users",
+                        "manage_roles",
+                        "view_reports",
+                        "manage_settings",
+                        "view_clients",
+                        "manage_clients",
+                        "manage_invoices",
+                        "manage_quotations",
+                        "manage_suppliers",
+                        "manage_purchases",
+                        "manage_products",
+                        "manage_categories",
+                        "manage_brands",
+                    ],
+                )
+
+                # Accountant
+                assign_permissions(
+                    "Accountant",
+                    [
+                        "view_financials",
+                        "manage_accounts",
+                        "manage_expenses",
+                        "manage_payroll",
+                        "view_reports",
+                    ],
+                )
+
+                # Sales
+                assign_permissions(
+                    "Sales Manager",
+                    [
+                        "view_clients",
+                        "manage_clients",
+                        "manage_invoices",
+                        "manage_quotations",
+                        "manage_invoice_returns",
+                    ],
+                )
+
+                # Purchase
+                assign_permissions(
+                    "Purchase Manager",
+                    ["manage_suppliers", "manage_purchases", "manage_purchase_returns"],
+                )
+
+                # HR
+                assign_permissions(
+                    "HR Manager",
+                    ["manage_employees", "manage_departments", "manage_payroll"],
+                )
+
+                # Inventory
+                assign_permissions(
+                    "Inventory Manager",
+                    [
+                        "view_products",
+                        "manage_products",
+                        "manage_categories",
+                        "manage_brands",
+                        "manage_adjustments",
+                    ],
+                )
+
+                # Staff
+                assign_permissions(
+                    "Staff", ["view_dashboard", "view_clients", "view_products"]
+                )
+
+                # Solo User
+                assign_permissions(
+                    "Solo User",
+                    [
+                        "view_dashboard",
+                        "manage_clients",
+                        "manage_invoices",
+                        "manage_products",
+                    ],
+                )
+
+                logger.info("Default permissions assigned to roles.")
+
+                # ============================
+                # Developer Account
+                # ============================
+                if dev_email and dev_password:
+                    dev_username = getattr(settings, "DEVELOPER_USERNAME", None)
+                    user, created = CustomUser.objects.get_or_create(
+                        email=dev_email,
+                        defaults={
+                            "username": dev_username,
+                            "is_superuser": True,
+                            "is_staff": True,
+                            "is_active": True,
+                            "is_developer": True,
+                        },
+                    )
+
+                if created:
+                    user.set_password(dev_password)
+                    user.save()
+                    logger.info(f"Developer superuser created: {dev_email}")
+                else:
+                    if not user.is_superuser or not user.is_staff:
+                        user.is_superuser = True
+                        user.is_staff = True
+                        user.is_active = True
+                        user.is_developer = True
+                        user.save()
+                        logger.info(
+                            f"Developer account privileges restored for {dev_email}"
+                        )
+
+                # Ensure Developer role exists
+                dev_role = Role.objects.get(name="Developer")
+
+                # Assign the Developer role to the developer user
+                UserRole.objects.get_or_create(user=user, role=dev_role)
+
+            except (OperationalError, ProgrammingError):
+                # This happens before migrations (safe to skip)
+                pass
+
+        # connect the signal
+        post_migrate.connect(seed_roles_permissions_and_developer, sender=self)
+
+        #  Import custom signals like pre_delete protection
+        from . import signals  # noqa
+ and also the mirror roles and permissions  from the frontend roles.ts ->export const Roles = {
+  ADMIN: "admin",
+  OWNER: "owner",
+  DEVELOPER: "developer",
+  ACCOUNTANT: "accountant",
+  HR_MANAGER: "hr_manager",
+  INVENTORY_MANAGER: "inventory_manager",
+  PURCHASE_MANAGER: "purchase_manager",
+  SALE_MANAGER: "sales_manager",
+  STAFF: "staff",
+  SOLO_USER: "solo_user",
+} as const;
+
+export type RoleKey = (typeof Roles)[keyof typeof Roles];
+
+export const RoleRoutes = {
+  [Roles.ADMIN]: "/dashboard/admin",
+  [Roles.OWNER]: "/dashboard/owner",
+  [Roles.DEVELOPER]: "/dashboard/developer",
+  [Roles.ACCOUNTANT]: "/dashboard/accountant",
+  [Roles.HR_MANAGER]: "/dashboard/hr_manager",
+  [Roles.INVENTORY_MANAGER]: "/dashboard/inventory_manager",
+  [Roles.PURCHASE_MANAGER]: "/dashboard/purchase_manager",
+  [Roles.SALE_MANAGER]: "/dashboard/sales_manager",
+  [Roles.STAFF]: "/dashboard/staff",
+  [Roles.SOLO_USER]: "/dashboard/solo_user",
+};
+
+export const Permissions = {
+  VIEW_DASHBOARD: "view_dashboard",
+  MANAGE_USERS: "manage_users",
+  MANAGE_ROLES: "manage_roles",
+  MANAGE_SETTINGS: "manage_settings",
+  VIEW_FINANCIALS: "view_financials",
+  MANAGE_ACCOUNTS: "manage_accounts",
+  MANAGE_EXPENSES: "manage_expenses",
+  MANAGE_PAYROLL: "manage_payroll",
+  VIEW_CLIENTS: "view_clients",
+  MANAGE_CLIENTS: "manage_clients",
+  MANAGE_INVOICES: "manage_invoices",
+  MANAGE_QUOTATIONS: "manage_quotations",
+  MANAGE_INVOICE_RETURNS: "manage_invoice_returns",
+  MANAGE_SUPPLIERS: "manage_suppliers",
+  MANAGE_PURCHASES: "manage_purchases",
+  MANAGE_PURCHASE_RETURNS: "manage_purchase_returns",
+  MANAGE_EMPLOYEES: "manage_employees",
+  MANAGE_DEPARTMENTS: "manage_departments",
+  VIEW_PRODUCTS: "view_products",
+  MANAGE_PRODUCTS: "manage_products",
+  MANAGE_CATEGORIES: "manage_categories",
+  MANAGE_BRANDS: "manage_brands",
+  MANAGE_ADJUSTMENTS: "manage_adjustments",
+  VIEW_REPORTS: "view_reports",
+};
+
+export const RolePermissions: Record<RoleKey, string[]> = {
+  [Roles.DEVELOPER]: Object.values(Permissions),
+  [Roles.OWNER]: Object.values(Permissions),
+
+  [Roles.ADMIN]: [
+    Permissions.VIEW_DASHBOARD,
+    Permissions.MANAGE_USERS,
+    Permissions.MANAGE_ROLES,
+    Permissions.VIEW_REPORTS,
+    Permissions.MANAGE_SETTINGS,
+    Permissions.VIEW_CLIENTS,
+    Permissions.MANAGE_CLIENTS,
+    Permissions.MANAGE_INVOICES,
+    Permissions.MANAGE_QUOTATIONS,
+    Permissions.MANAGE_SUPPLIERS,
+    Permissions.MANAGE_PURCHASES,
+    Permissions.MANAGE_PRODUCTS,
+    Permissions.MANAGE_CATEGORIES,
+    Permissions.MANAGE_BRANDS,
+  ],
+
+  [Roles.ACCOUNTANT]: [
+    Permissions.VIEW_FINANCIALS,
+    Permissions.MANAGE_ACCOUNTS,
+    Permissions.MANAGE_EXPENSES,
+    Permissions.MANAGE_PAYROLL,
+    Permissions.VIEW_REPORTS,
+  ],
+
+  [Roles.SALE_MANAGER]: [
+    Permissions.VIEW_CLIENTS,
+    Permissions.MANAGE_CLIENTS,
+    Permissions.MANAGE_INVOICES,
+    Permissions.MANAGE_QUOTATIONS,
+    Permissions.MANAGE_INVOICE_RETURNS,
+  ],
+
+  [Roles.PURCHASE_MANAGER]: [
+    Permissions.MANAGE_SUPPLIERS,
+    Permissions.MANAGE_PURCHASES,
+    Permissions.MANAGE_PURCHASE_RETURNS,
+  ],
+
+  [Roles.HR_MANAGER]: [
+    Permissions.MANAGE_EMPLOYEES,
+    Permissions.MANAGE_DEPARTMENTS,
+    Permissions.MANAGE_PAYROLL,
+  ],
+
+  [Roles.INVENTORY_MANAGER]: [
+    Permissions.VIEW_PRODUCTS,
+    Permissions.MANAGE_PRODUCTS,
+    Permissions.MANAGE_CATEGORIES,
+    Permissions.MANAGE_BRANDS,
+    Permissions.MANAGE_ADJUSTMENTS,
+  ],
+
+  [Roles.STAFF]: [
+    Permissions.VIEW_DASHBOARD,
+    Permissions.VIEW_CLIENTS,
+    Permissions.VIEW_PRODUCTS,
+  ],
+
+  [Roles.SOLO_USER]: [
+    Permissions.VIEW_DASHBOARD,
+    Permissions.MANAGE_CLIENTS,
+    Permissions.MANAGE_INVOICES,
+    Permissions.MANAGE_PRODUCTS,
+  ],
+};
+-> help me assign roles and permission  in the sidebar data -> 
+"use client";
+
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCashRegister } from "@fortawesome/free-solid-svg-icons";
+
+import {
+  Armchair,
+  ArrowLeftRight,
+  Barcode,
+  BookText,
+  Boxes,
+  Building,
+  Calculator,
+  ChartColumn,
+  ChartLine,
+  ChartPie,
+  ClipboardList,
+  FileTerminal,
+  FileText,
+  Forklift,
+  GitMerge,
+  GripHorizontal,
+  Handbag,
+  HardDriveDownload,
+  History,
+  House,
+  List,
+  Package,
+  PiggyBank,
+  PlaneTakeoff,
+  Receipt,
+  RotateCcw,
+  Settings,
+  ShoppingBasket,
+  SlidersHorizontal,
+  Tags,
+  TextAlignCenter,
+  Truck,
+  UserRoundCog,
+  Users,
+  Warehouse,
+} from "lucide-react";
+
+
+
+export const sidebarItems = [
+  // ============================
+  // DASHBOARD
+  // ============================
+  {
+    label: "Dashboard",
+    items: [
+      {
+        title: "Dashboard",
+        url: "#",
+        icon: House,
+        visible: [],
+      },
+    ],
+  },
+
+  // ============================
+  // USER
+  // ============================
+  {
+    label: "User",
+    items: [
+      {
+        title: "User",
+        url: "#",
+        icon: Users,
+        visible: [],
+      },
+    ],
+  },
+
+  // ============================
+  // ACTIVITIES
+  // ============================
+  {
+    label: "Activities",
+    items: [
+      {
+        title: "Expenses",
+        url: "#",
+        icon: Calculator,
+        items: [
+          { title: "Categories", url: "#", icon: Tags },
+          { title: "Sub Categories", url: "#", icon: GitMerge },
+          { title: "Expenses List", url: "#", icon: List },
+        ],
+      },
+      {
+        title: "Purchases",
+        url: "#",
+        icon: ShoppingBasket,
+        items: [
+          { title: "Purchase List", url: "#", icon: Truck },
+          { title: "Return List", url: "#", icon: RotateCcw },
+        ],
+      },
+      {
+        title: "Sales",
+        url: "#",
+        icon: Handbag,
+        items: [
+          { title: "Quotation List", url: "#", icon: List },
+          { title: "Invoices List", url: "#", icon: FileText },
+          {
+            title: "POS",
+            url: "#",
+            icon: () => <FontAwesomeIcon icon={faCashRegister} />,
+          },
+          { title: "Return List", url: "#", icon: RotateCcw },
+        ],
+      },
+    ],
+  },
+
+  // ============================
+  // ACCOUNTING
+  // ============================
+  {
+    label: "Accounting",
+    items: [
+      {
+        title: "Cash Book",
+        url: "#",
+        icon: BookText,
+        items: [
+          { title: "Accounts", url: "#", icon: GripHorizontal },
+          { title: "Balance Adjustments", url: "#", icon: SlidersHorizontal },
+          { title: "Balance Transfers", url: "#", icon: ArrowLeftRight },
+          { title: "Transaction History", url: "#", icon: History },
+        ],
+      },
+      {
+        title: "Payments",
+        url: "#",
+        icon: Receipt,
+        items: [
+          {
+            title: "Clients",
+            url: "#",
+            icon: Users,
+            items: [
+              { title: "Invoice", url: "#", icon: FileText },
+              { title: "Non Invoice", url: "#", icon: FileText },
+            ],
+          },
+          {
+            title: "Suppliers",
+            url: "#",
+            icon: Package,
+            items: [
+              { title: "Purchase", url: "#", icon: PlaneTakeoff },
+              { title: "Non Purchase", url: "#", icon: Truck },
+            ],
+          },
+        ],
+      },
+      {
+        title: "Loan Management",
+        url: "#",
+        icon: PiggyBank,
+        items: [
+          { title: "Authorities", url: "#", icon: Building },
+          { title: "Loans", url: "#", icon: List },
+          { title: "Payments", url: "#", icon: Receipt },
+        ],
+      },
+      {
+        title: "Asset Management",
+        url: "#",
+        icon: Armchair,
+        items: [
+          { title: "Types", url: "#", icon: Tags },
+          { title: "Assets", url: "#", icon: List },
+        ],
+      },
+      {
+        title: "Payroll",
+        url: "#",
+        icon: ClipboardList,
+        visible: [],
+      },
+    ],
+  },
+
+  // ============================
+  // PEOPLE
+  // ============================
+  {
+    label: "People",
+    items: [
+      { title: "Clients", url: "#", icon: Users, visible: [] },
+      { title: "Suppliers", url: "#", icon: Package, visible: [] },
+      {
+        title: "Employees",
+        url: "#",
+        icon: UserRoundCog,
+        items: [
+          { title: "Departments", url: "#", icon: TextAlignCenter },
+          { title: "Employees List", url: "#", icon: List },
+          { title: "Increments", url: "#", icon: List },
+        ],
+      },
+    ],
+  },
+
+  // ============================
+  // INVENTORY
+  // ============================
+  {
+    label: "Inventory",
+    items: [
+      {
+        title: "Products",
+        url: "#",
+        icon: Boxes,
+        items: [
+          { title: "Categories", url: "#", icon: Tags },
+          { title: "Sub Categories", url: "#", icon: GitMerge },
+          { title: "Products List", url: "#", icon: List },
+          { title: "Barcode", url: "#", icon: Barcode },
+        ],
+      },
+      {
+        title: "Inventory",
+        url: "#",
+        icon: Warehouse,
+        items: [
+          { title: "View Inventory", url: "#", icon: Forklift },
+          { title: "Inventory Adjustments", url: "#", icon: SlidersHorizontal },
+        ],
+      },
+    ],
+  },
+
+  // ============================
+  // REPORTS
+  // ============================
+  {
+    label: "Reports",
+    items: [
+      { title: "Balance Sheet", url: "#", icon: FileText },
+      { title: "Summary Report", url: "#", icon: FileTerminal },
+      { title: "Profit/Loss Report", url: "#", icon: ChartLine },
+      { title: "Expense Report", url: "#", icon: ChartPie },
+      { title: "Item Report", url: "#", icon: ChartColumn },
+      { title: "Inventory Report", url: "#", icon: ChartPie },
+    ],
+  },
+  // ============================
+  // REPORTS
+  // ============================
+  {
+    label: "Account",
+    items: [
+      { title: "Setup", url: "#", icon: Settings },
+      { title: "Database Backup", url: "#", icon: HardDriveDownload },
+    ],
+  },
+];
+
+
+
+Server vs Client token storage mismatch
+
+Your api/login/route.ts is a Next.js server route.
+
+You are calling await setToken(access) and await setRefreshToken(refresh).
+
+Previously, setToken() was using cookies() (server-side), now it’s using localStorage (client-side).
+
+⚠️ localStorage is only accessible in the browser. Inside a server route, localStorage does not exist. That means your login is not actually saving tokens anywhere meaningful server-side. So when the page renders, getToken() returns null.
+
+Your AuthProvider uses getToken() on client-side
+
+You replaced the server-side cookie fetching with localStorage.
+
+So when useEffect runs in the browser, it looks for localStorage.getItem("auth-token").
+
+But at the moment of first render, the token may not yet be set because the login API route never saved it client-side.
+
+Roles are decoded from token
+
+const decoded = decodeToken(token);
+const userRoles: string[] = (decoded.roles || [decoded.role]).filter(...);
+setRoles(userRoles);
+
+
+Since token is null, decoded is undefined.
+
+So userRoles is empty → sidebar sees no roles → nothing renders.
+
+
+
+
+This causes different HTML on server vs client:
+
+Server render: When Next.js server-renders the page, it doesn’t have access to the browser state or useAuth() yet → loading = true → it returns <div>Loading sidebar...</div>.
+
+Client hydration: Once the app hydrates, useAuth() runs in the browser, loading = false, and it re-renders the real sidebar structure (with <SidebarGroup> etc.).
+
+Result:  Hydration mismatch, because <div>Loading sidebar...</div> on the server becomes <nav>…</nav> on the client.
+
+
+
+
+import { DJANGO_API_ENDPOINT } from "@/config/default";
+import { getToken } from "@/lib/auth";
+import { ApiResponse, User } from "@/lib/types";
+import { NextResponse } from "next/server";
+import ApiProxy from "../proxy";
+
+// const DJANGO_API_USER_URL = `${DJANGO_API_ENDPOINT}/accounts/organizations/{org_id}/users`;
+
+export async function GET(
+  request: Request
+): Promise<NextResponse<ApiResponse>> {
+  const authToken = await getToken();
+  const { searchParams } = new URL(request.url);
+  const orgId = searchParams.get("org_id");
+
+  if (!orgId) {
+    return NextResponse.json(
+      { success: false, message: "Organization ID missing" },
+      { status: 400 }
+    );
+  }
+
+  const DJANGO_API_USER_URL = `${DJANGO_API_ENDPOINT}/accounts/organizations/${orgId}/users`;
+  try {
+    const result = await ApiProxy.get<User[]>(
+      DJANGO_API_USER_URL,
+      true,
+      authToken
+    );
+
+    return NextResponse.json(
+      {
+        success: true,
+        message: "User Received",
+        data: result.data as User[],
+      },
+      { status: result.status }
+    );
+  } catch (error) {
+    console.error("Error fetching Users:", error);
+    return NextResponse.json(
+      {
+        success: false,
+        message: "Failed to fetch users",
+        error: String(error),
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  const myAuthToken = await getToken();
+  const formData = await request.formData();
+  const { searchParams } = new URL(request.url);
+  const orgId = searchParams.get("org_id");
+
+  if (!orgId) {
+    return NextResponse.json(
+      { success: false, message: "Organization ID missing" },
+      { status: 400 }
+    );
+  }
+
+  const DJANGO_API_USER_URL = `${DJANGO_API_ENDPOINT}/accounts/organizations/${orgId}/users`;
+
+  try {
+    const { data, status } = await ApiProxy.postFormData<User>(
+      DJANGO_API_USER_URL,
+      formData,
+      true,
+      myAuthToken
+    );
+    if (status >= 400) {
+      return NextResponse.json(
+        { success: false, error: data, status },
+        { status }
+      );
+    }
+    return NextResponse.json({ success: true, data, status }, { status });
+  } catch (error) {
+    console.error("User request failed", error);
+    return NextResponse.json(
+      { success: false, error: String(error) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const myAuthToken = await getToken();
+  const { searchParams } = new URL(request.url);
+  const orgId = searchParams.get("org_id");
+
+  if (!orgId) {
+    return NextResponse.json(
+      { success: false, message: "Organization ID missing" },
+      { status: 400 }
+    );
+  }
+
+  const DJANGO_API_USER_URL = `${DJANGO_API_ENDPOINT}/accounts/organizations/${orgId}/users`;
+  try {
+    const body = await request.json();
+    const { data, status } = await ApiProxy.delete<{
+      success: boolean;
+      deleted: boolean;
+    }>(`${DJANGO_API_USER_URL}/bulk-delete`, body, true, myAuthToken);
+    if (status >= 400) {
+      return NextResponse.json({ success: false, error: data }, { status });
+    }
+    return NextResponse.json(data, { status });
+  } catch (error) {
+    console.error("Bulk delete failed", error);
+    return NextResponse.json(
+      { success: false, error: String(error) },
+      { status: 500 }
+    );
+  }
+}
+

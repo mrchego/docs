@@ -1,0 +1,2 @@
+ Client Prefix = AC, -> Supplier Prefix= AS,  Employee Prefix= AE ,  Product Category Prefix = APC, Product Sub Category Prefix = APS,   Product Prefix = AP,  Expense Category Prefix =  AEC, Expense Sub Category Prefix = AES ,  Purchase Prefix =  APP,  Purchase Return Prefix = APR , Quotation Prefix= APQ,  Invoice Prefix = AI ,  Invoice Return Prefix = AIR, Inventory Adjustment Prefix = AIA , Default Currency = KSH ($0.00) ,  Default Language = English (en) , Default Client =  Walking Customer , Default Account = Cash ,  Default VAT Rate = VAT 0%
+ 

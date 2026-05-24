@@ -1,0 +1,184 @@
+from ninja import Schema
+from typing import Optional, List
+
+
+# =========================
+# User & Profile
+# =========================
+class LoginSchema(Schema):
+    username: str
+    password: str
+
+
+class TokenPairRequest(Schema):
+    username: str
+    password: str
+
+
+class UpdateUserSchema(Schema):
+    username: str
+
+class VerifyEmailSchema(Schema):
+    email: str
+    code: str
+
+# Response schema
+class VerifyEmailResponse(Schema):
+    success: bool
+    message: str
+
+
+class UpdateProfileSchema(Schema):
+    name: str
+    phone: Optional[str] = None
+    address: Optional[str] = None
+
+
+class UpdatePasswordSchema(Schema):
+    old_password: str
+    new_password: str
+    confirm_password: str
+
+
+class ProfileSchema(Schema):
+    id: int
+    username: str
+    email: str
+    avatar: Optional[str]
+    primary_organization: Optional[str]
+    role: Optional[str]
+    is_active: bool
+
+
+class SuccessMessage(Schema):
+    success: bool = True
+    message: str
+
+
+class ErrorMessage(Schema):
+    success: bool = False
+    error: str
+
+
+# =========================
+# Authentication
+# =========================
+class RegisterSchema(Schema):
+    username: str
+    email: str
+    name: str
+    phone: Optional[str] = None
+    address: Optional[str] = None
+    organization_name: str
+    password: str
+    confirm_password: str
+
+
+class ForgotPasswordSchema(Schema):
+    email: str
+
+
+class ResetPasswordSchema(Schema):
+    token: str
+    new_password: str
+    confirm_password: str
+
+
+class GoogleLoginSchema(Schema):
+    token: str
+
+
+class GoogleLoginSuccessResponse(Schema):
+    success: bool
+    access: str
+    refresh: str
+    user: ProfileSchema
+
+
+class GoogleLoginErrorResponse(Schema):
+    success: bool
+    error: str
+
+
+# =========================
+# Organization Schemas
+# =========================
+class UserResponseSchema(Schema):
+    id: int
+    username: str
+    email: str
+    primary_organization: str | None
+
+
+class OrganizationCreateSchema(Schema):
+    name: str
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+
+
+class OrganizationUpdateSchema(Schema):
+    name: Optional[str]
+    email: Optional[str]
+    phone: Optional[str]
+    address: Optional[str]
+    is_active: Optional[bool]
+
+
+class OrganizationOutSchema(Schema):
+    id: int
+    name: str
+    email: Optional[str]
+    phone: Optional[str]
+    address: Optional[str]
+    is_active: bool
+
+
+class RegisterWithOrganizationResponse(Schema):
+    success: bool
+    message: str
+    user: ProfileSchema
+    organization: Optional[OrganizationOutSchema]
+
+
+# =========================
+# Organization User Schemas
+# =========================
+class OrganizationUserCreateSchema(Schema):
+    username: str
+    email: str
+    name: str
+    phone: str
+    address: str
+    role: str
+    avatar: Optional[str] = None
+
+
+class OrganizationUserOutSchema(Schema):
+    id: int
+    username: str
+    email: str
+    name: Optional[str]
+    phone: Optional[str]
+    address: Optional[str]
+    avatar: Optional[str]
+    role: Optional[str]
+    is_active: bool
+    organization: Optional[str]
+
+
+class OrganizationDetailSchema(Schema):
+    id: int
+    name: str
+    email: Optional[str]
+    phone: Optional[str]
+    address: Optional[str]
+    logo: Optional[str]
+    members: List["OrganizationUserOutSchema"] = []
+
+
+class OrganizationInviteResponseSchema(Schema):
+    success: bool
+    message: str
+    user: Optional[OrganizationUserOutSchema] = None
+

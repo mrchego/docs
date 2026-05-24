@@ -1,0 +1,298 @@
+# from ninja import Router
+# from ninja_jwt.tokens import RefreshToken
+# from ninja.errors import HttpError
+
+# from django.contrib.auth import authenticate
+# from django.shortcuts import get_object_or_404
+
+
+# from accounts.models import CustomUser, Organization, OrganizationUser
+# from accounts.schemas import (
+#     ProfileSchema,
+#     RegisterSchema,
+#     OrganizationOutSchema,
+#     RegisterWithOrganizationResponse,
+#     UpdateProfileSchema,
+#     UpdatePasswordSchema,
+#     GoogleLoginSchema,
+#     GoogleLoginSuccessResponse,
+#     GoogleLoginErrorResponse,
+#     OrganizationUserCreateSchema,
+#     OrganizationUserOutSchema,
+#     OrganizationInviteResponseSchema,
+#     TokenPairRequest,
+#     VerifyEmailSchema,
+#     VerifyEmailResponse
+# )
+# from .services import (
+#     register_organization_with_owner,
+#     invite_user_to_organization,
+#     google_oauth_login,
+#     get_active_organization,
+#     verify_email_code,
+# )
+# import helpers
+
+# router = Router(tags=["Accounts"])
+
+
+# # =========================
+# # Register Organization + Owner
+# # =========================
+# @router.post("/register/organization", response=RegisterWithOrganizationResponse)
+# def register_organization(request, data: RegisterSchema):
+#     result = register_organization_with_owner(
+#         org_name=data.organization_name,
+#         email=data.email,
+#         username=data.username,
+#         password=data.password,
+#     )
+
+#     if not result["success"]:
+#         raise HttpError(400, result["error"])
+
+#     user = CustomUser.objects.get(id=result["user_id"])
+#     org = Organization.objects.get(id=result["organization_id"])
+
+#     return {
+#         "success": True,
+#         "message": "Organization and owner created successfully. Verification code sent to email.",
+#         "user": ProfileSchema(
+#             id=user.id,  # type: ignore
+#             username=user.username,
+#             email=user.email,
+#             avatar=str(user.avatar.url) if user.avatar else None,
+#             primary_organization=org.name,
+#             role="owner",
+#             is_active=user.is_active,
+#         ),
+#         "organization": OrganizationOutSchema(
+#             id=org.id,  # type: ignore
+#             name=org.name,
+#             email=org.email,
+#             phone=org.phone,
+#             address=org.address,
+#             is_active=org.is_active,
+#         ),
+#     }
+
+# # =========================
+# # Verify Email Endpoint
+# # =========================
+# @router.post("/verify-email", response=VerifyEmailResponse)
+# def verify_email(request, data: VerifyEmailSchema):
+#     try:
+#         user = CustomUser.objects.get(email=data.email)
+#     except CustomUser.DoesNotExist:
+#         return {"success": False, "message": "User not found"}
+
+#     verified, message = verify_email_code(user, data.code)
+
+#     if not verified:
+#         return {"success": False, "message": message}
+
+#     return {"success": True, "message": "Account activated successfully"}
+
+
+# # =========================
+# # Login
+# # =========================
+# @router.post("/login", response=TokenPairRequest)
+# def login(request, data: dict):
+#     user = authenticate(username=data.get("username"), password=data.get("password"))
+#     if not user:
+#         raise HttpError(401, "Invalid credentials")
+
+#     refresh = RefreshToken.for_user(user)
+#     org = user.primary_organization or get_active_organization(user)  # type: ignore
+
+#     return {
+#         "success": True,
+#         "access": str(refresh.access_token),  # type: ignore
+#         "refresh": str(refresh),
+#         "user": {
+#             "id": user.id,  # type: ignore
+#             "username": user.username,
+#             "email": user.email,
+#             "role": org.organization_members.get(user=user).role.slug if org else None,
+#             "organization": org.name if org else None,
+#             "avatar": user.avatar.url if user.avatar else None,  # type: ignore
+#         },
+#     }
+
+
+# # =========================
+# # Google OAuth Login
+# # =========================
+# @router.post(
+#     "/auth/google",
+#     response={200: GoogleLoginSuccessResponse, 400: GoogleLoginErrorResponse},
+# )
+# def google_login(request, data: GoogleLoginSchema):
+#     try:
+#         google_info = request.google.verify(data.token)
+#         provider_user_id = google_info["sub"]
+
+#         user = google_oauth_login(
+#             provider_user_id=provider_user_id,
+#             request=request,
+#             email=google_info["email"],
+#             username=google_info["email"].split("@")[0],
+#             name=google_info.get("given_name", ""),
+#         )
+
+#         if isinstance(user, dict) and not user.get("success", True):
+#             # User is inactive (not verified)
+#             return 400, {"success": False, "message": user.get("message")}
+
+#     except Exception:
+#         return 400, {"success": False, "error": "Google token invalid"}
+
+#     refresh = RefreshToken.for_user(user) # type: ignore
+#     org = user.primary_organization or get_active_organization(user) # type: ignore
+
+#     membership = (
+#         org.organization_members.get(user=user) if org else None
+#     )
+
+#     return {
+#         "success": True,
+#         "access": str(refresh.access_token), # type: ignore
+#         "refresh": str(refresh),
+#         "user": {
+#             "id": user.id, # type: ignore
+#             "username": user.username, # type: ignore
+#             "email": user.email, # type: ignore
+#             "role": membership.role.slug if membership else None,
+#             "organization": org.name if org else None,
+#             "avatar": user.avatar.url if user.avatar else None, # type: ignore
+#             "is_active": user.is_active, # type: ignore
+#         },
+#     }
+
+
+# # =========================
+# # Get Profile
+# # =========================
+# @router.get("/me", auth=helpers.api_auth_user_required, response=ProfileSchema)
+# def get_profile(request):
+#     user = request.user
+#     org = user.primary_organization or get_active_organization(user)
+
+#     membership = (
+#         OrganizationUser.objects.filter(user=user, organization=org).first()
+#         if org
+#         else None
+#     )
+
+#     return ProfileSchema(
+#         id=user.id,
+#         username=user.username,
+#         email=user.email,
+#         avatar=user.avatar.url if user.avatar else None,
+#         role=membership.role.slug if membership and membership.role else None,
+#         is_active= user.is_active,
+#         primary_organization=org.name if org else None,
+#     )
+
+
+# # =========================
+# # Update Profile
+# # =========================
+# @router.put("/me/profile", auth=helpers.api_auth_user_required)
+# def update_profile(request, data: UpdateProfileSchema):
+#     user = request.user
+#     for attr, value in data.dict(exclude_unset=True).items():
+#         setattr(user, attr, value)
+#     user.save()
+#     return {"success": True, "message": "Profile updated successfully"}
+
+
+# # =========================
+# # Update Password
+# # =========================
+# @router.put("/me/password", auth=helpers.api_auth_user_required)
+# def update_password(request, data: UpdatePasswordSchema):
+#     user = request.user
+
+#     if not user.check_password(data.old_password):
+#         raise HttpError(400, "Old password is incorrect")
+
+#     if data.new_password != data.confirm_password:
+#         raise HttpError(400, "Passwords do not match")
+
+#     user.set_password(data.new_password)
+#     user.save()
+#     return {"success": True, "message": "Password updated successfully"}
+
+
+# # =========================
+# # Invite User to Organization
+# # =========================
+# @router.post(
+#     "/organization/{organization_id}/invite",
+#     auth=helpers.api_auth_user_required,
+#     response=OrganizationInviteResponseSchema,
+# )
+# def invite_user(request, organization_id: int, data: OrganizationUserCreateSchema):
+#     org = get_object_or_404(Organization, id=organization_id)
+
+#     result = invite_user_to_organization(
+#         organization=org,
+#         email=data.email,
+#         username=data.username,
+#         name=data.name,
+#         phone=data.phone,
+#         address=data.address,
+#         role_slug=data.role,
+#     )
+
+#     user = CustomUser.objects.get(id=result["user_id"])
+
+#     return {
+#         "success": True,
+#         "message": "User invited successfully. Verification code sent to email.",
+#         "user": OrganizationUserOutSchema(
+#             id=user.id, # type: ignore
+#             username=user.username,
+#             email=user.email,
+#             name=user.name,
+#             phone=user.phone,
+#             address=user.address,
+#             avatar=user.avatar.url if user.avatar else None,
+#             role=data.role,
+#             is_active=user.is_active,  # will be False until verified
+#             organization=org.name,
+#         ),
+#     }
+
+
+
+# # =========================
+# # List Organization Users
+# # =========================
+# @router.get(
+#     "/organization/{organization_id}/users", auth=helpers.api_auth_user_required
+# )
+# def list_org_users(request, organization_id: int):
+#     org = get_object_or_404(Organization, id=organization_id)
+#     memberships = OrganizationUser.objects.filter(
+#         organization=org, is_active=True
+#     ).select_related("user", "role")
+
+#     return [
+#         OrganizationUserOutSchema(
+#             id=m.user.id,  # type: ignore
+#             username=m.user.username,
+#             email=m.user.email,
+#             name=m.user.name,
+#             phone=m.user.phone,
+#             address=m.user.address,
+#             avatar=m.user.avatar.url if m.user.avatar else None,
+#             role=m.role.slug if m.role else None,
+#             is_active=m.is_active,
+#             organization=org.name,
+#         )
+#         for m in memberships
+#     ]
+

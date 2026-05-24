@@ -1,0 +1,168 @@
+DAILY SALES & SYSTEM REPORT
+
+Prepared by: Francis Chege
+
+System Total
+
+Total sales in the system: 26488 -> but their is a story in bill no ->  22 their is a porkplatter -> 1659 but the customer did not want ugali - 100 but he wanted 2 chapati 60 each -> 120 = 1679 -> (Math for bil no 22 -> system -> 1779 (platter -> 1659 - 100(ugali) -> 1559 + 120(2chapatis) -> 1679 ) , calculations -> 1)their is another story in the system we only have paired eggs at 100 but we sold i egg at 50 so the system reads 100 but the customer paid 50 , their was an online order  bill no 14 the customer wanted dry mbuzi but she was given wet mbuzi so the money was returned and the system was updated for that bill to be 1 and also their was a package given for 20 but was not added in the system, Their is an order that was added but not updated in the system -> bill no 29 -> initially total -> 1200 then added normal chips 130 -> 1200 + 130 -> 1330 -> complete calculation for the system is ->  26488 - 100 (from the pork platter served by whitney) + 20 (packaging paid but not added to the system ) - 50(system had a pair of eggs 100 but we boiled 1 ) + 130( bill no 29 -> initially total -> 1200 then added normal chips 130 -> 1200 + 130 -> 1330)  -> correct system total -> 26488
+
+All handwritten orders were checked and fully match the system.
+
+Jane’s Bills
+
+Bill No. 36
+Amount: 260 
+
+Bill No. 33
+Amount: 1120
+
+Bill No. 38
+Amount: 260
+
+Bill No. 24
+Amount: 200
+
+Bill No. 35
+Amount: 260
+
+Bill No. 23
+Amount: 2110
+   
+Bill No. 26
+Amount: 390
+
+Bill No. 13
+Amount: 480
+
+Bill No. 2
+Amount: 250
+
+Bill No. 30
+Amount: 860
+
+Bill No. 3
+Amount: 850
+
+Bill No. 34
+Amount: 60
+
+Bill No. 40
+Amount: 130
+
+Bill No. 16
+Amount: 370
+
+Bill No. 39
+Amount: 260
+
+Bill No. 4
+Amount: 130
+
+Bill No. 19
+Amount: 150
+
+Bill No. 21
+Amount: 1659
+
+Bill No. 14 d the system was updated for that bill to be 1)
+ 
+Total for Jane: 9800
+Cash handled by Jane: 1660
+
+Whitneys ’s Bills
+
+Bill No. 15
+Amount: 150
+
+Bill No. 37
+Amount: 280
+
+Bill No. 31
+Amount: 910
+
+Bill No. 27
+Amount: 60
+
+Bill No. 25
+Amount: 1659
+
+Bill No. 22 (bill no ->  22 their is a porkplatter -> 1659 but the customer did not want ugali - 100 but he wanted 2 chapati 60 each -> 120 = 1679 -> (Math for bil no 22 -> system -> 1779 (platter -> 1659 - 100(ugali) -> 1559 + 120(2chapatis) -> 1679 )
+Amount: 1,679
+
+Bill No. 17
+Amount: 290
+
+Bill No. 9
+Amount: 1280
+
+Bill No. 8
+Amount: 300
+
+Bill No. 6
+Amount: 950
+
+Bill No. 11
+Amount: 3420
+
+Bill No. 18
+Amount: 590
+
+Total for Lucy: 11568
+Cash handled by Lucy: 910
+
+Sarah’s Bills
+
+Bill No. 32
+Amount: 510
+
+Bill No. 29(normal chips added but not in the sytem)
+Amount: 1330
+
+Bill No. 10
+Amount: 350
+
+Bill No. 28
+Amount: 890
+
+Bill No. 7
+Amount: 90
+
+Bill No. 5 (system paired eggs -> 100 we sold 1 -> 50)
+Amount: 290
+
+Bill No. 12
+Amount: 90
+
+Bill No. 20
+Amount: 300
+
+Bill No. 1
+Amount: 1250
+
+Total for Sarah: 5100
+Cash handled by Sarah: 1560 but bought dania (40) -> 1520
+
+Total Reconciliation
+
+Jane: 9800
+WHITNEY : 11568
+Sarah: 5100
+
+Grand Total:
+9800 + 11568 + 5100 = 26,468
+
+Receipts dont match with the system -> system(26488) - Receipt(26468) => 20 bob not accounted for
+
+Cash Summary
+
+Cash from Jane: 1660
+Cash from Whitney: 910
+Cash from Sarah: 1520
+
+Total Cash Collected:
+1660 + 910 + 1520 = 4090
+
+we had externel help Brian(paid 650) and Whitney (paid 500)-> 4090 - 650 -500 = 2940 remaining cash
+
+
+

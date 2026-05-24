@@ -1,0 +1,203 @@
+rm -rf cookie_multitenant/users
+rm -rf cookie_multitenant/templates/users
+rm docs/users.rst
+hen edit:
+
+docs/index.rst
+
+REMOVE:
+
+users
+docs/howto.rst
+
+REMOVE:
+
+For an in-use example...
+Step 4 — Clean settings/base.py
+
+You MUST remove these lines.
+
+REMOVE
+"cookie_multitenant.users",
+REMOVE
+AUTH_USER_MODEL = "users.User"
+
+REPLACE WITH:
+
+AUTH_USER_MODEL = "tenants.User"
+REMOVE
+LOGIN_REDIRECT_URL = "users:redirect"
+LOGIN_URL = "account_login"
+REMOVE
+"cookie_multitenant.users.context_processors.allauth_settings",
+REMOVE
+ACCOUNT_ADAPTER
+ACCOUNT_FORMS
+SOCIALACCOUNT_ADAPTER
+SOCIALACCOUNT_FORMS
+Step 5 — Remove URLs
+config/urls.py
+
+REMOVE:
+
+path("users/", include("cookie_multitenant.users.urls", namespace="users")),
+path("accounts/", include("allauth.urls")),
+Step 6 — Remove Base Template Profile Link
+cookie_multitenant/templates/base.html
+
+REMOVE:
+
+{% url 'users:detail' request.user.pk %}
+
+Usually entire dropdown/profile menu.
+
+Step 7 — Remove Allauth Completely (Recommended)
+
+Since you're using django-tenant-users.
+
+Remove Apps
+"allauth",
+"allauth.account",
+"allauth.mfa",
+"allauth.socialaccount",
+Remove Middleware
+"allauth.account.middleware.AccountMiddleware",
+Replace Auth Backends
+
+REPLACE:
+
+AUTHENTICATION_BACKENDS = [
+    "django.contrib.auth.backends.ModelBackend",
+    "allauth.account.auth_backends.AuthenticationBackend",
+]
+
+WITH:
+
+AUTHENTICATION_BACKENDS = [
+    "tenant_users.permissions.backend.UserBackend",
+]
+
+Step 9 — Remove conftest.py Reference
+cookie_multitenant/conftest.py
+
+Currently imports:
+
+from cookie_multitenant.users.tests.factories import UserFactory
+
+You have two choices:
+
+OPTION A — Fastest
+
+Delete file:
+
+rm cookie_multitenant/conftest.py
+
+Packages
+
+From pyproject.toml:
+
+Remove allauth templates
+
+Delete:
+
+rm -rf cookie_multitenant/templates/allauth
+
+Your base.html is now clean and safe.
+
+You already removed:
+
+account_login
+account_logout
+account_signup
+
+references.
+
+Good.
+
+4. Delete old migrations (VERY IMPORTANT)
+
+Yes — do this.
+
+Cookiecutter migrations reference the deleted users app.
+
+Run:
+
+find . -path "*/migrations/*.py" -not -name "__init__.py" -delete
+
+Then:
+
+find . -path "*/migrations/*.pyc" -delete
+
+This is safe because:
+
+no migrations have been applied yet
+no production DB exists yet
+you are rebuilding the schema foundation cleanly
+5. Remove migration cache folders (recommended)
+
+Also clean:
+
+find . -path "*/__pycache__" -type d -exec rm -rf {} +
+6. Remove unused docs/tests/templates
+
+Delete safely:
+
+rm -rf docs
+rm -rf locale
+
+And delete leftover templates:
+
+rm -rf cookie_multitenant/templates/users
+7. Clean dependencies
+
+Remove allauth from pyproject.toml.
+
+Delete:
+
+"django-allauth[mfa]==65.16.1",
+
+Then regenerate lockfile:
+
+uv lock
+
+Then sync:
+
+uv sync
+8. Verify no references remain
+
+Run:
+
+rg "users:"
+rg "cookie_multitenant.users"
+rg "allauth"
+
+You still have leftover allauth template files.
+
+Delete them completely:
+
+rm -rf cookie_multitenant/templates/allauth
+
+Then verify again:
+
+rg "allauth"
+
+You should ideally get nothing.
+
+You can also safely remove this leftover comment from config/settings/base.py:
+
+# Force the `admin` sign in process to go through the `django-allauth` workflow
+
+It’s harmless, but no longer relevant.
+
+After that, proceed with:
+
+find . -path "*/migrations/*.py" -not -name "__init__.py" -delete
+
+find . -path "*/migrations/*.pyc" -delete
+
+find . -path "*/__pycache__" -type d -exec rm -rf {} +
+
+Then:
+
+uv lock
+uv syn

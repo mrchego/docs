@@ -1,0 +1,418 @@
+LEARNING SALEOR
+apps/core/__init__.py
+apps/core/utils/__init__.py
+apps/core/utils/json_serializer.py
+apps/core/models.py
+apps/graphql/context.py
+apps/graphql/__init__.py
+apps/db/connections.py 
+apps/db/patch.py
+apps/db/fields.py
+apps/db/expressions.py
+apps/db/filters.py
+apps/core/utils/validators.py
+apps/core/utils/text.py
+apps/core/utils/lazyobjects.py
+apps/core/utils/cache.py 
+apps/core/utils/batches.py
+apps/core/utils/date_time.py
+apps/core/utils/country.py
+apps/core/utils/editorjs.py
+apps/core/utils/events.py
+apps/core/utils/metadata_manager.py
+apps/core/utils/promo_code.py
+apps/core/utils/url.py
+apps/core/utils/translations.py
+apps/core/utils/anonymization.py
+apps/core/utilsrandom_data.py
+Phase 1: Foundation & Core Setup
+__init__.py - Package initialization
+
+apps.py - Django app configuration
+
+models.py - Core data models and base classes
+
+db/ - Database related utilities
+
+db_routers.py - Database routing logic
+
+migrations/ - Database migrations (understand structure)
+
+Phase 2: Core Utilities & Helpers
+utils/ - Utility functions (most used helpers)
+
+units.py - Unit conversions and measurements
+
+weight.py - Weight handling utilities
+
+prices.py - Price calculations and money handling
+
+pricing/ - Pricing logic and strategies
+
+tokens.py - Token generation and validation
+
+Phase 3: Authentication & Security
+auth.py - Authentication base classes
+
+auth_backend.py - Authentication backends
+
+jwt.py - JWT core implementation
+
+jwt_manager.py - JWT management
+
+hashers.py - Password hashing
+
+anonymize.py - Data anonymization
+
+Phase 4: Business Logic & Operations
+taxes.py - Tax calculation
+
+payments.py - Payment processing
+
+notify.py - Notification system
+
+notification/ - Notification handlers
+
+schedules.py - Scheduled tasks
+
+tasks.py - Async tasks
+
+Phase 5: Search & Performance
+search.py - Search functionality
+
+search_tasks.py - Async search tasks
+
+tracing.py - Performance tracing
+
+telemetry/ - Telemetry data collection
+
+rlimit.py - Resource limits
+
+Phase 6: Middleware & Views
+middleware.py - Request/response middleware
+
+views.py - Core views
+
+templatetags/ - Template tags and filters
+
+Phase 7: Error Handling & Configuration
+exceptions.py - Custom exceptions
+
+error_codes.py - Error code definitions
+
+context.py - Context processors
+
+deprecations.py - Deprecated code warnings
+
+Phase 8: Integrations & External Services
+http_client.py - HTTP client utilities
+
+storages.py - File storage backends
+
+sqs.py - SQS integration
+
+postgres.py - PostgreSQL utilities
+
+logging.py - Logging configuration
+
+transactions.py - Transaction handling
+
+Phase 9: Cleanup & Testing
+cleaners/ - Data cleaners
+
+management/ - Django management commands
+
+tests/ - Test suite (examine last to understand expected behavior)
+
+
+------------------------------------------------------------------------- CORE DB ---------------------------------------
+
+Looking at the Saleor core/db folder, here's the recommended order to learn these database-related files:
+
+Phase 1: Core Database Setup
+__init__.py - Package initialization and exports
+
+connection.py - Database connection management and routing
+
+patch.py - Database patches and monkey patches (if it's a symlink, check the target)
+
+Phase 2: Model Helpers & Utilities
+fields.py - Custom model fields (JSON fields, etc.)
+
+expressions.py - Database expressions and SQL operations
+
+filters.py - Query filtering utilities and custom filters
+
+Phase 3: Testing
+tests/ - Test suite (examine last to understand expected behavior)
+
+Detailed Learning Path:
+Start Here - Foundation
+__init__.py
+
+Understand what gets exposed from this module
+
+See the public API of the db module
+
+connection.py
+
+Database connection handling
+
+Important for understanding how Saleor manages database connections
+
+Look at routing logic and connection pooling
+
+Core Database Features
+fields.py
+
+Custom model fields Saleor uses
+
+JSON fields, UUID fields, etc.
+
+Critical for understanding how complex data is stored
+
+expressions.py
+
+SQL expressions and operations
+
+Custom database functions
+
+Important for performance optimizations
+
+filters.py
+
+Query filtering logic
+
+Used extensively in GraphQL APIs
+
+Understanding how Saleor filters data
+
+Testing & Validation
+patch.py
+
+If it's a symlink, follow it to understand what's being patched
+
+Database-related patches for Django
+
+tests/
+
+Test cases for all db operations
+
+Best way to understand how each component should work
+
+Look at test examples to understand usage patterns
+
+Key Focus Areas:
+connection.py is most important - handles multi-database setup
+
+fields.py is next - custom fields used throughout Saleor
+
+filters.py is crucial for understanding GraphQL filtering
+
+expressions.py for advanced database operations
+
+Learning Strategy:
+Start with connection.py to understand database setup
+
+Move to fields.py to see custom field types
+
+Review filters.py to understand query patterns
+
+Look at expressions.py for complex queries
+
+End with tests/ to see everything in action
+
+------------------------------------------------------------------------- CORE UTILS ---------------------------------------
+
+Phase 1: Core Utilities
+__init__.py - Package initialization and exposed utilities
+
+json_serializer.py - JSON serialization (base for many operations)
+
+validators.py - Validation utilities (fundamental for data integrity)
+
+text.py - Text manipulation utilities
+
+Phase 2: Data & Object Helpers
+lazyobjects.py - Lazy loading objects (performance optimization)
+
+cache.py - Caching utilities
+
+batches.py - Batch processing utilities
+
+date_time.py - Date and time helpers
+
+Phase 3: Business Logic Utilities
+country.py - Country-related operations
+
+editorjs.py - EditorJS content handling
+
+events.py - Event tracking utilities
+
+metadata_manager.py - Metadata management (critical for flexible data)
+
+Phase 4: E-commerce Specific
+promo_code.py - Promo code generation and validation
+
+url.py - URL handling and generation
+
+translations.py - Translation utilities
+
+anonymization.py - Data anonymization for GDPR
+
+Phase 5: Advanced Features
+random_data.py - Test data generation
+
+update_mutation_manager.py - Mutation handling utilities
+
+tests/ - Test suite (understand usage patterns)
+
+Detailed Learning Path:
+Start Here - Foundation
+__init__.py
+
+See what utilities are exposed
+
+Understand the module's public API
+
+json_serializer.py
+
+JSON encoding/decoding
+
+Used everywhere for API responses
+
+Custom serialization logic
+
+validators.py
+
+Input validation functions
+
+Email, URL, slug validation
+
+Critical for security
+
+text.py
+
+Slug generation
+
+Text cleaning
+
+String manipulation
+
+Performance & Data Handling
+lazyobjects.py
+
+Lazy loading patterns
+
+Memory optimization
+
+cache.py
+
+Redis cache integration
+
+Cache keys and invalidation
+
+batches.py
+
+Processing large datasets in chunks
+
+Bulk operations
+
+date_time.py
+
+Timezone handling
+
+Date formatting and calculations
+
+Core Business Logic
+country.py
+
+Country codes, currencies
+
+Shipping zones
+
+editorjs.py
+
+Rich text content handling
+
+Product descriptions, blog posts
+
+events.py
+
+Event tracking for analytics
+
+Audit logging
+
+metadata_manager.py
+
+Dynamic attributes
+
+Extensible data storage
+
+Important for understanding Saleor's flexibility
+
+E-commerce Features
+promo_code.py
+
+Discount code generation
+
+Validation logic
+
+url.py
+
+SEO-friendly URLs
+
+Path generation for products, categories
+
+translations.py
+
+Multi-language support
+
+Translation management
+
+anonymization.py
+
+GDPR compliance
+
+User data anonymization
+
+Testing & Advanced
+random_data.py
+
+Development data population
+
+Test fixtures
+
+update_mutation_manager.py
+
+GraphQL mutation helpers
+
+Batch updates
+
+tests/
+
+All utility function tests
+
+Best reference for expected behavior
+
+Key Focus Areas:
+validators.py - Most frequently used across codebase
+
+metadata_manager.py - Unique to Saleor, enables extensibility
+
+json_serializer.py - Critical for API functionality
+
+url.py - Important for SEO and navigation
+
+Learning Strategy:
+Start with json_serializer.py, validators.py, and text.py - most commonly used
+
+Then study metadata_manager.py - key Saleor concept
+
+Review url.py and translations.py for frontend-facing logic
+
+Look at events.py and anonymization.py for compliance features
+
+Finish with tests/ to see integration examples
+
+

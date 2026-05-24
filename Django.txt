@@ -1,0 +1,58 @@
+Django 
+
+ls
+pwd
+python3 -m venv venv
+source venv/bin/activate
+cd src
+django-admin startproject learndjango .
+pip freeze > requirements.txt
+pip install -r requirements.txt
+python manage.py createsuperuser
+
+
+
+->Custom Django Model with Matching Ninja Schema
+python manage.py startapp (name)
+
+you create the model 
+
+then you create the schema
+
+then you makemigrations
+
+then you migrate
+
+
+
+
+
+when you add in the schema lets say you only had email and you want to add description -> 
+you add the description ->description: Optional[str]  = "" 
+then you add it in the forms.py  -> from django import forms
+from .models import WaitlistEntry
+from django.utils import timezone
+
+
+class WaitlistEntryCreateForm(forms.ModelForm):
+    class Meta:
+        model = WaitlistEntry
+        fields = ["email", "description"]
+
+    def clean_email(self):
+        email = self.cleaned_data.get("email")
+        if WaitlistEntry.objects.filter(email=email).exists():
+            raise forms.ValidationError("This email is already registered.")
+        return email
+
+    def clean_description(self):
+        description = self.cleaned_data.get("description")
+        return description
+        
+        
+class ErrorImageEntryCreateSchema(Schema):
+    email: Optional[List[Any]] = None
+    description: Optional[List[Any]] = None
+
+
+as ayou this is a new user that we have just register he has just active status in the django administration no staff status(unchecked) and superuserstatus (unchecked) the user is just a normal users if i want the user not to create update ,delete what to do

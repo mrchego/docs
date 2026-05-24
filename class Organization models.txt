@@ -1,0 +1,65 @@
+
+
+class Organization(models.Model):
+    # --- Basic Info ---
+    name = models.CharField(max_length=255, unique=True)
+    slug = models.SlugField(unique=True, blank=True, null=True)
+    company_tagline = models.CharField(max_length=255, blank=True, null=True)
+    email = models.EmailField(blank=True, null=True)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+
+    # --- Prefixes ---
+    client_prefix = models.CharField(max_length=20, blank=True, null=True)
+    supplier_prefix = models.CharField(max_length=20, blank=True, null=True)
+    employee_prefix = models.CharField(max_length=20, blank=True, null=True)
+    product_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    product_sub_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    product_prefix = models.CharField(max_length=20, blank=True, null=True)
+    expense_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    expense_sub_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    purchase_prefix = models.CharField(max_length=20, blank=True, null=True)
+    purchase_return_prefix = models.CharField(max_length=20, blank=True, null=True)
+    quotation_prefix = models.CharField(max_length=20, blank=True, null=True)
+    invoice_prefix = models.CharField(max_length=20, blank=True, null=True)
+    invoice_return_prefix = models.CharField(max_length=20, blank=True, null=True)
+    adjustment_prefix = models.CharField(max_length=20, blank=True, null=True)
+
+    # --- Defaults ---
+    default_currency = models.CharField(max_length=10, blank=True, null=True)
+    default_language = models.CharField(max_length=10, default="en")
+    default_client_slug = models.CharField(max_length=255, blank=True, null=True)
+    default_account_slug = models.CharField(max_length=255, blank=True, null=True)
+    default_vat_rate_slug = models.CharField(max_length=255, blank=True, null=True)
+
+    # --- Branding ---
+    logo = models.ImageField(upload_to="organization_logos/", blank=True, null=True)
+    black_logo = models.ImageField(
+        upload_to="organization_logos/", blank=True, null=True
+    )
+
+    created_by = models.ForeignKey(
+        "CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organizations_created",
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base = slugify(self.name)
+            slug = base
+            counter = 1
+            while Organization.objects.filter(slug=slug).exists():
+                slug = f"{base}-{counter}"
+                counter += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.name
+

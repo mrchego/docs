@@ -1,0 +1,57 @@
+I want you to teach me this code like a senior engineer teaching a junior developer.
+
+Explain EVERYTHING step-by-step and line-by-line.
+
+For EVERY part of the code, explain:
+
+1. WHAT it is
+2. WHY it exists
+3. WHAT problem it solves
+4. HOW it works internally
+5. WHAT data flows through it
+6. WHAT the inputs and outputs are
+7. WHY this approach was chosen
+8. WHAT would happen if this line was removed
+9. PERFORMANCE implications
+10. REAL-WORLD analogy
+11. COMMON beginner mistakes
+12. HOW this connects to the bigger system
+13. SIMPLE examples with real values
+14. VISUAL flow of execution
+15. DATABASE/API/memory implications if relevant
+16. ALTERNATIVE ways to write it
+17. WHY the developer may have designed it this way
+
+Structure the explanation EXACTLY like this:
+
+# LESSON: [Function/Class/Code Name]
+
+## STEP 1: The Big Picture
+- Explain the overall purpose
+- Explain the business goal
+- Explain the real-world problem being solved
+- Give an analogy
+
+## STEP 2: Function/Class Signature Breakdown
+Explain every parameter:
+- type
+- purpose
+- example value
+- why needed
+
+Use tables.
+
+## STEP 3: Line-by-Line Breakdown
+
+For EACH line:
+- Show the exact line
+- Explain it in plain English
+- Explain internally what Python/framework/database is doing
+- Explain input → transformation → output
+- Explain why it's needed
+- Explain what would break without it
+
+Format:
+
+```python
+code_here

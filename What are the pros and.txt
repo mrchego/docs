@@ -1,0 +1,6 @@
+“What are the pros and cons?”
+“What are the trade-offs of this design?”
+“When would this approach fail?”
+what is the purpose of this model 
+is it well indexed and well optimized 
+i want to learn eachpart that make up the model why did we add it how does it help us accomplish our goal  

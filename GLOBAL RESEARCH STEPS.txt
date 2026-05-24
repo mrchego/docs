@@ -1,0 +1,106 @@
+GLOBAL RESEARCH STEPS
+
+The Global Steps of Research (Universal Method for Success)
+1. Observation & Curiosity — “What’s really happening?”
+
+The best research begins with noticing something interesting, confusing, or worth improving.
+
+Look for patterns, anomalies, or problems.
+
+Ask: Why does this happen? Can it be done better?
+
+Example: “Why do traders lose money?” or “Why is this app slow?” or “Why do people prefer X over Y?”
+
+⚡ Curiosity fuels discovery.
+
+2. Define the Problem Clearly — “What exactly am I trying to solve?”
+
+A clear problem statement saves you from wasting years.
+
+Be specific and measurable.
+
+Example:
+❌ “I want to make money trading.”
+✅ “I want to find a trading strategy with consistent 2% weekly return and 1% max drawdown.”
+
+🎯 You can’t solve what you haven’t defined.
+
+3. Gather Existing Knowledge — “What do others already know?”
+
+Research what’s already been done — books, tutorials, forums, academic papers, GitHub repos, YouTube, etc.
+
+Collect data, opinions, facts, and patterns.
+
+Identify gaps or weaknesses in what’s out there.
+
+Example: Learn how pros use Fabric.js or how hedge funds use algorithmic trading.
+
+🧠 You stand on the shoulders of giants.
+
+4. Form a Hypothesis — “What do I believe might work?”
+
+Turn what you’ve learned into a testable idea.
+
+Example:
+“If I use technical indicators X and Y together, my win rate will increase.”
+“If I optimize image loading, my Next.js app will load 50% faster.”
+
+🔍 A hypothesis is your educated guess — a compass, not a cage.
+
+5. Design an Experiment — “How will I test it?”
+
+Create a controlled, measurable way to verify your hypothesis.
+
+Choose your tools, variables, and metrics.
+
+Keep it simple and focused.
+
+Example: Backtest your trading model for 3 months. Or A/B test your web design with 100 users.
+
+🧪 Experimentation turns ideas into knowledge.
+
+6. Analyze the Results — “What did the data show?”
+
+Look at the outcomes objectively.
+
+Use numbers, feedback, or real-world performance.
+
+Identify what worked, what didn’t, and why.
+
+Be honest — even if your hypothesis failed, that’s valuable data.
+
+📊 Data is your mirror — it never lies.
+
+7. Draw Conclusions — “What does this mean?”
+
+Interpret your findings.
+
+Did your hypothesis hold true?
+
+What patterns can you see?
+
+What should you change or improve next?
+
+🧩 Every conclusion becomes a new piece of your mental map.
+
+8. Iterate & Improve — “What’s next?”
+
+Research never really ends.
+
+Refine your question, hypothesis, and method based on what you learned.
+
+Keep evolving — mastery comes from iteration.
+
+Example: Improve your trading model → retest → refine → automate.
+
+🔁 Iteration is the engine of mastery.
+
+9. Communicate & Apply — “How can I use or share this?”
+
+Apply what you’ve learned in real life — and share it if possible.
+
+Teaching others, building products, or applying insights makes knowledge alive.
+
+The feedback you get from others reveals blind spots and new ideas.
+
+🌱 Application turns theory into transformation.

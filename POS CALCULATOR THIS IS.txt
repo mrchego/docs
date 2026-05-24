@@ -1,0 +1,193 @@
+🧮 POS CALCULATOR (THIS IS IMPORTANT)
+
+You mentioned:
+
+bale of maize flour → sell per package → auto calculation
+
+This is NOT inventory magic
+This is UNIT CONVERSION + STOCK MOVEMENTS
+
+🧱 Units (Step 2) – MUST Support Conversion
+Units Table
+units
+
+
+Example data:
+
+unit	base_unit	multiplier
+bale	bale	1
+packet	bale	0.02
+
+Meaning:
+
+1 packet = 0.02 bale
+
+50 packets = 1 bale
+
+Unit Model
+class Unit(models.Model):
+    name = models.CharField(max_length=50)
+    base_unit = models.ForeignKey("self", null=True, blank=True, on_delete=models.CASCADE)
+    multiplier = models.DecimalField(max_digits=10, decimal_places=4)
+
+🏷 Product Design (CRITICAL)
+
+A product has:
+
+stock unit
+
+sale unit
+
+purchase unit
+
+price per sale unit
+
+class Product(models.Model):
+    name = models.CharField(max_length=255)
+    stock_unit = models.ForeignKey(Unit, on_delete=models.PROTECT, related_name="+")
+    sale_unit = models.ForeignKey(Unit, on_delete=models.PROTECT, related_name="+")
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+
+📦 Inventory Logic (Automatic)
+
+When selling 1 packet:
+
+stock deduction = 1 × sale_unit.multiplier
+
+
+So:
+
+1 packet → 0.02 bale deducted
+
+
+🔥 This is how professional POS systems do it.
+
+💰 MONEY FLOW (Cash / Credit / Bank)
+
+This is where your accounts + transactions shine.
+
+Accounts (Step 5)
+Cash
+Bank
+Mobile Money
+Credit Receivable
+
+Invoice Payment Logic
+Invoice Total = 100
+Paid Cash = 40
+Paid Bank = 30
+Credit = 30
+
+
+This generates 3 account_transactions:
+
+account	debit	credit
+Cash	40	0
+Bank	30	0
+Accounts Receivable	30	0
+🧾 POS REGISTER (OPTIONAL BUT RECOMMENDED)
+pos_registers
+pos_sessions
+
+
+Each cashier opens a session:
+
+class POSSession(models.Model):
+    opened_by = models.ForeignKey(User)
+    opening_balance = models.DecimalField(...)
+    closing_balance = models.DecimalField(...)
+
+
+This allows:
+
+Cash mismatch detection
+
+Shift-based reporting
+
+🛒 POS CHECKOUT FLOW (END-TO-END)
+Flow
+
+Select client (or walk-in)
+
+Add products
+
+Quantity × price auto-calculated
+
+Stock deducted via unit conversion
+
+Payment split (cash / bank / credit)
+
+Account transactions created
+
+Invoice finalized
+
+🔐 SECURITY & PERMISSIONS (REALISTIC)
+
+Examples:
+
+sales.create_invoice
+sales.apply_discount
+sales.allow_credit
+inventory.adjust_stock
+reports.view_profit
+
+
+Cashier role:
+
+create invoice
+
+receive cash
+
+NO delete invoice
+
+Manager role:
+
+approve discounts
+
+approve returns
+
+🧩 WHAT YOU SHOULD BUILD FIRST (REALISTIC ROADMAP)
+Phase 1 (MVP – 4–6 weeks)
+
+✔ Organizations
+✔ Users + Roles
+✔ Products + Units
+✔ Inventory
+✔ Invoices + Payments
+✔ Cash-only POS
+
+Phase 2
+
+✔ Credit sales
+✔ Bank / mobile money
+✔ Returns
+✔ Reports
+
+Phase 3
+
+✔ Purchases
+✔ Payroll
+✔ Assets
+✔ Loans
+
+🚨 VERY IMPORTANT ADVICE
+
+❌ Do NOT create all tables at once
+❌ Do NOT over-optimize now
+❌ Do NOT hardcode prices or units
+
+✅ Build vertical slices:
+
+Product → Stock → Sale → Payment → Report
+
+🧠 Final Verdict
+
+You are designing:
+
+✅ a real POS
+
+✅ a multi-tenant ERP
+
+✅ with proper accounting
+
+✅ and RBAC done right

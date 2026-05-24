@@ -1,0 +1,374 @@
+Optimal Table Creation Order (Singular)
+
+departments
+
+units
+
+currencies
+
+brands
+
+product_categories
+
+product_sub_categories
+
+expense_categories
+
+expense_sub_categories
+
+asset_types
+
+payment_methods
+
+employees
+
+clients
+
+suppliers
+
+products
+
+inventory_adjustments
+
+adjustment_products
+
+accounts
+
+account_transactions
+
+balance_transfer
+
+invoices
+
+invoice_products
+
+invoice_payments
+
+invoice_returns
+
+invoice_return_products
+
+purchases
+
+purchase_products
+
+purchase_payments
+
+purchase_returns
+
+purchase_return_products
+
+quotations
+
+quotation_products
+
+expenses
+
+payrolls
+
+salary_increments
+
+loan_authorities
+
+loans
+
+loan_payments
+
+assets
+
+non_invoice_payments
+
+non_purchase_payments
+
+
+
+
+Table Relationships
+
+departments
+
+No FKs.
+
+Referenced by: employees.department_id.
+
+units
+
+No FKs.
+
+Referenced by: products.unit_id.
+
+currencies
+
+No FKs.
+
+Referenced by: invoices.tax_id, purchases.tax_id (if applicable).
+
+brands
+
+No FKs.
+
+Referenced by: products.brand_id.
+
+product_categories
+
+No FKs.
+
+Referenced by: product_sub_categories.cat_id.
+
+product_sub_categories
+
+FK: cat_id → product_categories.id
+
+Referenced by: products.sub_cat_id.
+
+expense_categories
+
+No FKs.
+
+Referenced by: expense_sub_categories.exp_id.
+
+expense_sub_categories
+
+FK: exp_id → expense_categories.id
+
+Referenced by: expenses.sub_cat_id.
+
+asset_types
+
+No FKs.
+
+Referenced by: assets.cat_id.
+
+payment_methods
+
+No FKs.
+
+Referenced by: account_transactions.payment_method (if used), balance_transfer (optional).
+
+employees
+
+FK: department_id → departments.id
+
+FK: user_id → users.id
+
+Referenced by: payrolls.employee_id, salary_increments.employee_id.
+
+clients
+
+No FKs.
+
+Referenced by: invoices.client_id, quotations.client_id, non_invoice_payments.client_id.
+
+suppliers
+
+No FKs.
+
+Referenced by: purchases.supplier_id, non_purchase_payments.supplier_id.
+
+products
+
+FK: unit_id → units.id
+
+FK: brand_id → brands.id
+
+FK: sub_cat_id → product_sub_categories.id
+
+FK: tax_id → taxes.id (if implemented)
+
+Referenced by: invoice_products.product_id, purchase_products.product_id, adjustment_products.product_id, quotation_products.product_id, invoice_return_products.product_id, purchase_return_products.product_id.
+
+inventory_adjustments
+
+No FKs for now (created_by optional FK → users).
+
+Referenced by: adjustment_products.adjustment_id.
+
+adjustment_products
+
+FK: adjustment_id → inventory_adjustments.id
+
+FK: product_id → products.id.
+
+accounts
+
+No FKs.
+
+Referenced by: account_transactions.account_id, balance_transfer.debit_id, balance_transfer.credit_id, invoice_payments.transaction_id, purchase_payments.transaction_id, expenses.transaction_id, payrolls.transaction_id, loan_payments.transaction_id, non_invoice_payments.transaction_id, non_purchase_payments.transaction_id.
+
+account_transactions
+
+FK: account_id → accounts.id
+
+Referenced by: payments tables (as above).
+
+balance_transfer
+
+FK: debit_id → accounts.id
+
+FK: credit_id → accounts.id.
+
+invoices
+
+FK: client_id → clients.id
+
+FK: tax_id → taxes.id (optional)
+
+Referenced by: invoice_products.invoice_id, invoice_payments.invoice_id, invoice_returns.invoice_id.
+
+invoice_products
+
+FK: invoice_id → invoices.id
+
+FK: product_id → products.id.
+
+invoice_payments
+
+FK: invoice_id → invoices.id
+
+FK: transaction_id → account_transactions.id.
+
+invoice_returns
+
+FK: invoice_id → invoices.id
+
+FK: transaction_id → account_transactions.id.
+
+invoice_return_products
+
+FK: return_id → invoice_returns.id
+
+FK: product_id → products.id.
+
+purchases
+
+FK: supplier_id → suppliers.id
+
+FK: tax_id → taxes.id (optional)
+
+Referenced by: purchase_products.purchase_id, purchase_payments.purchase_id, purchase_returns.purchase_id.
+
+purchase_products
+
+FK: purchase_id → purchases.id
+
+FK: product_id → products.id.
+
+purchase_payments
+
+FK: purchase_id → purchases.id
+
+FK: transaction_id → account_transactions.id.
+
+purchase_returns
+
+FK: purchase_id → purchases.id
+
+FK: transaction_id → account_transactions.id.
+
+purchase_return_products
+
+FK: return_id → purchase_returns.id
+
+FK: product_id → products.id.
+
+quotations
+
+FK: client_id → clients.id
+
+FK: tax_id → taxes.id (optional)
+
+Referenced by: quotation_products.quotation_id.
+
+quotation_products
+
+FK: quotation_id → quotations.id
+
+FK: product_id → products.id.
+
+expenses
+
+FK: sub_cat_id → expense_sub_categories.id
+
+FK: transaction_id → account_transactions.id
+
+FK: created_by → users.id.
+
+payrolls
+
+FK: employee_id → employees.id
+
+FK: transaction_id → account_transactions.id
+
+FK: created_by → users.id.
+
+salary_increments
+
+FK: employee_id → employees.id
+
+FK: created_by → users.id.
+
+loan_authorities
+
+No FKs.
+
+Referenced by: loans.authority_id.
+
+loans
+
+FK: authority_id → loan_authorities.id
+
+FK: transaction_id → account_transactions.id
+
+FK: created_by → users.id
+
+Referenced by: loan_payments.loan_id.
+
+loan_payments
+
+FK: loan_id → loans.id
+
+FK: transaction_id → account_transactions.id
+
+FK: created_by → users.id.
+
+assets
+
+FK: cat_id → asset_types.id
+
+FK: created_by → users.id.
+
+non_invoice_payments
+
+FK: client_id → clients.id
+
+FK: transaction_id → account_transactions.id
+
+FK: created_by → users.id.
+
+non_purchase_payments
+
+FK: supplier_id → suppliers.id
+
+FK: transaction_id → account_transactions.id
+
+FK: created_by → users.id.
+
+💡 Extra Notes on Relationships:
+
+Many-to-Many:
+
+users ↔ roles via user_role
+
+roles ↔ permissions via role_permission
+
+users ↔ permissions via user_permission
+
+Hierarchical dependencies:
+
+Categories → Sub-categories → Products
+
+Expense Categories → Sub-categories → Expenses
+
+Accounts → Transactions → Payments
+
+Invoices/Purchases → Products → Payments → Returns

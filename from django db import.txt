@@ -1,0 +1,51 @@
+from django.db import connection
+from apps.tenants.models import Tenant, Domain
+
+connection.set_schema_to_public()
+
+owner = None  # temporary workaround if needed
+--------------------------------------------
+
+from django.contrib.auth import get_user_model
+
+User = get_user_model()
+
+owner = User._default_manager.create(
+    email="admin@local.com",
+)
+owner.set_password("admin12345")
+owner.is_active = True
+owner.is_verified = True
+owner.save()
+--------------------------------------------
+from apps.tenants.models import Tenant, Domain
+
+public_tenant = Tenant.objects.create(
+    name="Public",
+    schema_name="public",
+    owner=owner,
+)
+
+--------------------------------------------
+Domain.objects.create(
+    domain="localhost",
+    tenant=public_tenant,
+    is_primary=True,
+)
+
+Tenant.objects.filter(schema_name="public").exists()
+--------------------------------------------
+def create_public_tenant(apps, schema_editor):
+    Tenant = apps.get_model("tenants", "Tenant")
+    Domain = apps.get_model("tenants", "Domain")
+
+    tenant, created = Tenant.objects.get_or_create(
+        schema_name="public",
+        defaults={"name": "Public"},
+    )
+
+    Domain.objects.get_or_create(
+        domain="localhost",
+        tenant=tenant,
+        is_primary=True,
+    )

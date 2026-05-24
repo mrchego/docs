@@ -1,0 +1,5454 @@
+EXPLAINING MODELS 
+
+---------------------------------------------------------------------------------------
+class Tenant(models.Model):
+    name = models.CharField(max_length=255, db_index=True)
+    email = models.EmailField(unique=True)
+
+    phone_number = models.CharField(max_length=20)
+    country_code = models.CharField(max_length=5)
+    country = models.CharField(max_length=100)
+
+    physical_address = models.TextField()
+    postal_address = models.TextField()
+    postal_code = models.CharField(max_length=20)
+
+    currency = models.CharField(
+        max_length=3,
+        choices=[("KES", "Kenyan Shilling"), ("USD", "US Dollar")],
+        default="KES"
+    )
+
+    logo_light = models.URLField(blank=True)
+    logo_dark = models.URLField(blank=True)
+
+    timezone = models.CharField(max_length=50, default="Africa/Nairobi")
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_tenants"
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['owner'])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['name', 'owner'],
+                name='unique_tenant_name_per_owner'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+-----------------------------------ANALYZING 
+
+🧠 1. Purpose of the Tenant model
+
+This is the foundation of your entire system.
+
+What it represents:
+
+A Tenant = one business (restaurant/company)
+
+In your case:
+
+One restaurant = one tenant
+Everything belongs to a tenant:
+Users
+Items
+Purchases
+Usage
+Roles
+Shifts
+
+👉 This is what makes your system multi-tenant
+
+🔑 Why this matters
+
+Without this model:
+
+All restaurants would share data ❌
+Users from one business could see another business ❌
+
+With this:
+
+Full data isolation per business ✅
+Scalable SaaS system ✅
+🧩 2. Field-by-field breakdown (WHY each exists)
+🏢 Identity fields
+name = models.CharField(max_length=255, db_index=True)
+email = models.EmailField(unique=True)
+Why:
+name → human-readable identity
+email → official contact (login, billing, notifications)
+⚠️ Trade-off:
+email is globally unique → one email = one tenant
+→ might break if:
+Same company wants multiple branches with same email
+📞 Contact & location
+phone_number
+country_code
+country
+physical_address
+postal_address
+postal_code
+Why:
+Real-world business identity
+Useful for:
+invoices
+reports
+compliance
+Trade-off:
+Some fields may be overkill early
+You might not need both:
+physical_address AND postal_address
+
+👉 Could simplify early → expand later
+
+💰 Currency
+currency = models.CharField(...)
+Why:
+Each tenant operates in its own currency
+Critical for:
+purchases
+cost tracking
+Trade-off:
+Fixed choices → limited scalability
+Better long-term:
+dynamic currency table
+🎨 Branding
+logo_light
+logo_dark
+Why:
+UI customization per tenant
+SaaS feel (white-labeling)
+Trade-off:
+URLField assumes external storage
+Might need:
+file uploads (S3, etc.)
+🌍 Timezone
+timezone = models.CharField(...)
+Why:
+VERY important for:
+shifts
+reports
+usage tracking
+
+👉 Without this → time data becomes wrong across regions
+
+👑 Ownership
+owner = models.ForeignKey(User, PROTECT)
+Why:
+Every tenant has a root authority user
+This user:
+creates roles
+manages system
+Why PROTECT:
+Prevent deleting owner while tenant exists
+Trade-off:
+Single owner only
+Might need:
+co-owners later
+🔄 Status
+is_active = models.BooleanField(default=True)
+Why:
+Soft-disable tenant without deleting data
+
+Use cases:
+
+subscription expired
+account suspended
+⏱️ Audit fields
+created_at
+updated_at
+Why:
+debugging
+reporting
+sorting
+⚙️ 3. Meta configuration
+Index
+indexes = [models.Index(fields=['owner'])]
+⚠️ Important:
+
+You are right to question this
+
+👉 Django already creates an index for ForeignKey
+
+So this is:
+
+❌ Redundant
+❌ Slightly slows writes
+
+👉 REMOVE IT
+
+Unique constraint
+UniqueConstraint(fields=['name', 'owner'])
+Why:
+Same owner can't create:
+"Main Restaurant" twice
+Trade-off:
+Different owners CAN create same name
+⚖️ 4. Trade-offs of this design
+✅ Pros
+1. Strong multi-tenancy
+Clean separation of data
+
+Easy filtering:
+
+Item.objects.filter(tenant=tenant)
+2. Scalable architecture
+Can support:
+10 tenants
+10,000 tenants
+3. Flexible RBAC foundation
+Roles tied to tenant
+Permissions scoped per business
+4. Clean ownership model
+Clear “who controls this tenant”
+❌ Cons / Trade-offs
+1. Every query must include tenant
+
+If you forget:
+
+Item.objects.all()
+
+👉 Data leak risk 🚨
+
+2. Single owner limitation
+Not flexible for:
+partnerships
+multi-admin businesses
+3. Email uniqueness is global
+Might block valid use cases
+4. Over-modeling early
+Some fields may not be needed initially
+5. No validation logic yet
+
+You don’t have:
+
+def clean(self):
+
+So:
+
+invalid phone formats possible
+invalid country codes possible
+💥 5. When would this design fail?
+🚨 Scenario 1: Missing tenant filtering
+
+Biggest real-world bug:
+
+Item.objects.get(id=1)
+
+Instead of:
+
+Item.objects.get(id=1, tenant=request.tenant)
+
+👉 Leads to data leakage across tenants
+
+🚨 Scenario 2: Scaling to enterprise
+No support for:
+multiple owners
+teams managing tenants
+🚨 Scenario 3: Complex billing
+No fields for:
+subscription plan
+billing cycle
+🚨 Scenario 4: Multi-branch restaurants
+One tenant = one restaurant
+But real businesses may have:
+branches
+
+👉 You might later need:
+
+Tenant → Branch → Inventory
+⚡ 6. Is it well optimized?
+👍 Good
+Proper constraints
+Clean structure
+Logical grouping
+👎 Needs improvement
+Remove redundant index on FK
+Consider future scaling (branches, billing)
+Add validation (optional but recommended)
+🧠 7. Mental model (VERY important)
+
+Think of your system like this:
+
+Tenant (Restaurant)
+│
+├── Users
+├── Roles
+├── Items
+├── Purchases
+├── Usage
+└── Shifts
+
+👉 Tenant is the root boundary of everything
+
+✅ Final verdict
+Is your Tenant model correct?
+
+✔ YES — structurally solid
+✔ YES — aligns with SaaS multi-tenant design
+⚠ Needs small refinements
+
+🚀 Suggested improvements (clean version)
+class Meta:
+    constraints = [
+        models.UniqueConstraint(
+            fields=["name", "owner"],
+            name="unique_tenant_name_per_owner",
+        ),
+    ]
+
+👉 Remove:
+
+indexes = [models.Index(fields=['owner'])]
+
+
+        
+---------------------------------------------------------------------------------------
+class TenantUser(models.Model):
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active', 'Active'), ('inactive', 'Inactive')],
+        default='active'
+    )
+
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'tenant'],
+                name='unique_user_tenant'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['tenant', 'user']),
+        ]
+
+    def __str__(self):
+        return f"{self.user} @ {self.tenant}"
+
+
+
+-----------------------------------ANALYZING 
+
+🧠 1. Purpose of TenantUser
+
+This model answers a critical question:
+
+“Which users belong to which tenant?”
+
+Why you NEED this
+
+Without TenantUser, you’d try:
+
+User → Tenant (ForeignKey)
+
+❌ That means:
+
+One user = one tenant only
+No flexibility
+What you built instead
+User ←→ Tenant (via TenantUser)
+
+👉 This is a many-to-many relationship with extra data
+
+🔑 Real-world meaning
+Concept	Example
+User	John (manager)
+Tenant	Restaurant A
+TenantUser	John works at Restaurant A
+💥 Why this is powerful
+
+A user can:
+
+belong to multiple tenants
+have different roles per tenant
+be active in one tenant, inactive in another
+🧩 2. Field-by-field breakdown
+🔗 Core relationship
+user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+Why:
+This creates the link table
+Why CASCADE:
+If user is deleted → remove membership
+If tenant is deleted → remove all users in it
+
+👉 This is correct
+
+🔄 Status
+status = models.CharField(...)
+Why:
+Soft control access per tenant
+
+Example:
+
+User exists globally
+But disabled in one tenant
+⚠️ Trade-off
+
+You now have two statuses:
+
+User.status
+TenantUser.status
+
+👉 Possible conflict:
+
+User = active
+TenantUser = inactive
+
+💡 You must define:
+
+Which one controls login vs access?
+
+⏱️ Joined time
+joined_at = models.DateTimeField(auto_now_add=True)
+Why:
+audit
+reporting
+“when did this user join this tenant?”
+⚙️ 3. Meta configuration
+🔒 Unique constraint
+UniqueConstraint(fields=['user', 'tenant'])
+Why:
+Prevent duplicate membership
+
+👉 Without this:
+
+same user added multiple times ❌
+📊 Index
+models.Index(fields=['tenant', 'user'])
+Why:
+
+Optimizes queries like:
+
+TenantUser.objects.filter(tenant=tenant)
+TenantUser.objects.filter(tenant=tenant, user=user)
+⚠️ Is this necessary?
+
+Django already creates:
+
+index on user
+index on tenant
+
+👉 But NOT a composite index
+
+So:
+
+✔ This index is useful
+✔ Not redundant
+
+⚖️ 4. Trade-offs of this design
+✅ Pros
+1. True multi-tenancy
+Users can belong to many tenants
+2. RBAC-ready
+
+This model connects directly to:
+
+TenantUser → UserRole → Role → Permission
+
+👉 This is EXACTLY what you want
+
+3. Flexible access control
+
+You can:
+
+deactivate user per tenant
+track membership
+4. Clean separation
+global user data → User
+tenant-specific data → TenantUser
+❌ Cons / Trade-offs
+1. More joins (performance cost)
+
+Instead of:
+
+user.tenant
+
+You now need:
+
+TenantUser.objects.select_related("user", "tenant")
+
+👉 Slightly more complex queries
+
+2. Risk of forgetting tenant context
+
+If you do:
+
+User.objects.get(id=1)
+
+👉 You don’t know WHICH tenant
+
+3. Status duplication problem
+
+You now have:
+
+global user status
+tenant-level status
+
+👉 Needs clear rules
+
+💥 5. When would this design fail?
+🚨 Scenario 1: Missing tenant filter
+TenantUser.objects.get(user=user)
+
+❌ What if user belongs to multiple tenants?
+
+👉 Crash or wrong data
+
+🚨 Scenario 2: Role assignment mismatch
+
+If later you assign roles without checking tenant:
+
+UserRole(role=role, tenant_user=tenant_user)
+
+👉 Could assign:
+
+role from Tenant A
+to user in Tenant B ❌
+
+(You already protected this — good)
+
+🚨 Scenario 3: Login confusion
+
+If login logic doesn’t specify tenant:
+
+which tenant is active?
+
+👉 You need:
+
+current tenant context (session / token)
+⚡ 6. Is it well optimized?
+👍 Good
+Correct constraint
+Good composite index
+Clean design
+👎 Possible improvement
+Add reverse naming
+user = models.ForeignKey('accounts.User', ..., related_name="tenant_memberships")
+tenant = models.ForeignKey('tenants.Tenant', ..., related_name="users")
+
+👉 Then you can do:
+
+user.tenant_memberships.all()
+tenant.users.all()
+🧠 7. Mental model (VERY important)
+
+Think of it like this:
+
+User (global identity)
+│
+├── TenantUser (membership)
+│   ├── Tenant A
+│   ├── Tenant B
+│
+└── Roles (via TenantUser)
+
+👉 TenantUser is the bridge between identity and organization
+
+🔥 8. Suggested improved version
+class TenantUser(models.Model):
+    user = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.CASCADE,
+        related_name="tenant_memberships"
+    )
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE,
+        related_name="users"
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active', 'Active'), ('inactive', 'Inactive')],
+        default='active'
+    )
+
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'tenant'],
+                name='unique_user_tenant'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['tenant', 'user']),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.user} @ {self.tenant}"
+✅ Final verdict
+Is this model correct?
+
+✔ YES — this is industry-standard design
+✔ YES — perfectly fits RBAC + multi-tenancy
+✔ YES — scalable and flexible
+
+🚀 Next (important)
+
+The next model to analyze should be:
+
+👉 UserRole
+
+Because that’s where:
+
+permissions actually start to apply
+mistakes become security bugs
+
+
+---------------------------------------------------------------------------------------
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+
+
+class User(AbstractUser):
+    email = models.EmailField(unique=True)
+
+    avatar = models.URLField(blank=True)
+    phone_number = models.CharField(max_length=20)
+    address = models.TextField(blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active','Active'),('inactive','Inactive'),('suspended','Suspended')],
+        default='active'
+    )
+
+    can_login = models.BooleanField(default=True)
+    is_system = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
+
+    google_id = models.CharField(max_length=255, unique=True, null=True, blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    
+    def __str__(self):
+        return self.username
+
+    def delete(self, *args, **kwargs):
+        if self.is_system:
+            raise Exception("System user cannot be deleted")
+        super().delete(*args, **kwargs)
+        
+    def save(self, *args, **kwargs):
+    if self.pk:
+        old = User.objects.filter(pk=self.pk).first()
+        if old and old.is_system:
+            raise Exception("System user cannot be modified")
+
+    self.full_clean()
+    super().save(*args, **kwargs)
+    
+    
+-----------------------------------ANALYZING 
+🧠 1) Purpose of the User model
+What it represents
+
+A global account that can:
+
+authenticate (login)
+exist across multiple tenants
+be assigned different roles per tenant (via TenantUser → UserRole)
+Why this design (global user, not per-tenant user)
+One person can work at multiple restaurants
+One login → access multiple tenants (switch context)
+
+👉 This is the correct foundation for multi-tenant RBAC
+
+🧩 2) Field-by-field: what each piece buys you
+🔐 Core identity (inherited)
+
+From AbstractUser:
+
+username, password, is_staff, etc.
+Trade-off
+Django defaults to username login; many apps prefer email as username
+If you intend email-login, you should enforce/standardize it (see improvements)
+📧 Email (unique)
+email = models.EmailField(unique=True)
+Why
+Global unique identity (login, notifications, password reset)
+Trade-off
+One email = one account globally
+→ blocks scenarios like shared emails (rare, but exists)
+👤 Profile fields
+avatar
+phone_number
+address
+Why
+UI + communication + audit trails
+Trade-off
+phone_number is not validated (format issues)
+avatar as URL assumes external storage (fine for now)
+🚦 Status & access flags
+status = ("active", "inactive", "suspended")
+can_login = True/False
+is_email_verified = True/False
+Why (important separation)
+status → business/state logic (suspended, inactive)
+can_login → hard gate for authentication
+is_email_verified → security / onboarding
+Trade-off (subtle but real)
+
+You now have multiple gates:
+
+Field	Controls
+status	business state
+can_login	authentication
+is_active (from Django)	admin/system
+
+👉 If these conflict, behavior becomes unclear.
+
+Example failure:
+
+status="active"
+can_login=False
+
+👉 Can the user log in? Your auth layer must define this clearly.
+
+🤖 System user flag
+is_system = models.BooleanField(default=False)
+Why
+
+Protect internal/system accounts (e.g. background jobs, default owner)
+
+Your protection:
+delete() → block
+save() → block modification
+Trade-off
+You’ve made system users immutable
+That’s safe, but rigid:
+What if you need to update email later?
+
+👉 Consider: restrict specific fields instead of total lock
+
+🔗 Social login
+google_id = models.CharField(unique=True, null=True, blank=True)
+Why
+Enables OAuth login
+Trade-off
+Unique means:
+one Google account = one user
+But:
+What about multiple providers later? (Facebook, Apple)
+
+👉 Future design might need:
+
+User ←→ SocialAccount(provider, provider_id)
+⏱️ Audit fields
+created_at
+updated_at
+Why
+Debugging
+Compliance
+Activity tracking
+⚙️ 3) Behavioral logic (important)
+🔒 Delete protection
+if self.is_system:
+    raise SystemUserDeleteError()
+
+✔ Good: prevents accidental deletion
+⚠ But:
+
+Still deletable via raw SQL / bulk queries
+🔒 Modify protection
+old = User.objects.filter(pk=self.pk).first()
+if old and old.is_system:
+    raise SystemUserModifyError()
+What it does
+Prevents editing system users
+Trade-off (important)
+Adds extra DB query on every save
+Can slow down heavy write systems
+✅ Validation enforcement
+self.full_clean()
+
+✔ Excellent — ensures:
+
+field validation
+model validation (if added later)
+⚖️ 4) Pros and Cons
+✅ Pros
+1. Clean separation of concerns
+Global identity (User)
+Tenant membership (TenantUser)
+
+✔ This is industry-standard
+
+2. Multi-tenant ready
+One user → many tenants
+Works perfectly with your RBAC chain
+3. Strong safety for system accounts
+Prevents accidental corruption
+4. Flexible authentication controls
+Multiple flags (status, can_login, verification)
+❌ Cons / Trade-offs
+1. Conflicting state logic (big one)
+
+You have:
+
+status
+can_login
+Django’s is_active
+
+👉 Without a single source of truth, bugs happen
+
+2. Performance cost in save()
+old = User.objects.filter(pk=self.pk).first()
+Extra query on every update
+Not ideal at scale
+3. Username vs Email confusion
+
+You kept:
+
+username (default)
+email (unique)
+
+👉 But:
+
+Which one is login?
+
+If unclear → auth bugs
+
+4. Google-only social model
+Not extensible for multiple providers
+5. No indexing strategy (but mostly fine)
+
+Django already indexes:
+
+primary key
+unique fields (email, google_id)
+
+👉 So you’re fine here
+
+💥 5) When would this fail?
+🚨 Scenario 1: Authentication ambiguity
+
+If login logic checks:
+
+if user.status == "active":
+
+But ignores:
+
+can_login=False
+
+👉 Suspended users may still log in
+
+🚨 Scenario 2: Multi-tenant confusion
+
+You fetch:
+
+user = User.objects.get(email=...)
+
+👉 But:
+
+which tenant context?
+what permissions?
+
+👉 Always need TenantUser
+
+🚨 Scenario 3: System user rigidity
+
+You cannot:
+
+fix typo
+rotate email
+update metadata
+
+👉 Might block maintenance
+
+🚨 Scenario 4: Performance under heavy writes
+
+Every save:
+
+1 query to fetch old
+1 query to save
+
+👉 Doubles write cost
+
+⚡ 6) Is it well optimized?
+👍 Good
+Unique constraints handled by DB
+No unnecessary indexes
+Clean structure
+👎 Could improve
+Remove extra query in save()
+Normalize authentication logic
+Consider email-based login
+🧠 7) Mental model
+User (global identity)
+│
+├── TenantUser (membership)
+│   ├── Tenant A → Role: Manager
+│   ├── Tenant B → Role: Viewer
+│
+└── Authentication + Profile
+
+👉 User is who you are
+👉 TenantUser is where you belong
+👉 Role is what you can do
+
+🚀 8) Suggested improvements (practical)
+🔧 1. Define a single auth rule
+
+Example:
+
+def can_authenticate(self):
+    return (
+        self.status == "active"
+        and self.can_login
+        and self.is_active
+        and self.is_email_verified
+    )
+🔧 2. Optimize system user protection
+
+Instead of querying DB:
+
+if self.pk and self.is_system:
+    raise SystemUserModifyError()
+
+Or track original state in memory (advanced)
+
+🔧 3. Decide login identity
+
+If email-based:
+
+USERNAME_FIELD = "email"
+REQUIRED_FIELDS = []
+🔧 4. Optional: normalize phone
+
+Use a library (later stage)
+
+✅ Final verdict
+Is this model correct?
+
+✔ YES — solid foundation
+✔ YES — matches your architecture
+✔ YES — production-ready with small refinements
+
+🔥 Most important insight
+
+This model does NOT control permissions
+
+👉 It only answers:
+
+“Who is this person?”
+
+Permissions come later through:
+
+User → TenantUser → UserRole → Role → Permission
+
+
+---------------------------------------------------------------------------------------
+"""
+Role model for the accounts app.
+
+Defines role-based permissions and access control.
+"""
+
+from django.db import models
+
+
+class Role(models.Model):
+    """
+    Role model for the accounts app.
+
+    Defines role-based permissions and access control.
+    """
+
+    name = models.CharField(max_length=100)
+
+    tenant = models.ForeignKey(
+        "tenants.Tenant",
+        on_delete=models.CASCADE,
+        related_name="roles",
+    )
+
+    created_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        """
+        Role model for the accounts app.
+
+        Defines role-based permissions and access control.
+        """
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=["tenant", "name"],
+                name="unique_role_name_per_tenant",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.tenant.name})"
+        
+        
+-----------------------------------ANALYZING
+🧠 1. Purpose of the Role model
+What it represents
+
+A Role = a collection of permissions scoped to a tenant
+
+Examples in your system:
+
+“Manager”
+“Cashier”
+“Inventory Clerk”
+🔑 Why this exists
+
+Without roles, you’d assign permissions like this:
+
+User → Permission ❌
+
+That becomes:
+
+hard to manage
+repetitive
+error-prone
+With your design:
+User → Role → Permissions
+
+👉 This gives:
+
+abstraction
+reuse
+clean UI (checkboxes)
+💥 Real-world mapping
+Role	Permissions
+Manager	create_item, record_usage, view_reports
+Staff	record_usage
+Viewer	view_item
+🧩 2. Field-by-field breakdown
+🏷️ Name
+name = models.CharField(max_length=100)
+Why:
+Human-readable label
+Used in UI
+Trade-off:
+Not globally unique → only unique per tenant (good)
+🏢 Tenant (CRITICAL)
+tenant = models.ForeignKey("tenants.Tenant", ...)
+Why:
+
+Roles are tenant-scoped
+
+👉 This is VERY important:
+
+Restaurant A can have "Manager"
+Restaurant B can also have "Manager"
+
+But they are different roles
+
+Without this:
+
+❌ Roles become global → huge security issue
+
+👤 Created by
+created_by = models.ForeignKey("accounts.User", ...)
+Why:
+audit trail
+accountability
+Trade-off:
+Not strictly required for system function
+But useful for:
+debugging
+admin logs
+⏱️ created_at
+created_at = models.DateTimeField(auto_now_add=True)
+Why:
+audit
+ordering
+debugging
+⚙️ 3. Meta configuration
+🔒 Unique constraint
+UniqueConstraint(fields=["tenant", "name"])
+Why:
+
+Prevents:
+
+Tenant A:
+- Manager
+- Manager ❌
+
+But allows:
+
+Tenant A: Manager
+Tenant B: Manager ✅
+This is PERFECT design for multi-tenancy
+⚖️ 4. Pros and Cons
+✅ Pros
+1. Clean RBAC abstraction
+Roles group permissions
+Easy to assign to users
+2. Tenant isolation (VERY important)
+Roles are scoped per tenant
+Prevents cross-tenant permission leaks
+3. UI-friendly
+Owner can create roles dynamically
+Matches your goal exactly
+4. Scalable
+Works for:
+small restaurants
+large organizations
+❌ Cons / Trade-offs
+1. No direct permission logic here
+
+This model alone does nothing:
+
+Role != Permissions (yet)
+
+👉 Needs:
+
+RolePermission
+2. No indexing (minor issue)
+
+You rely on:
+
+FK index (tenant)
+unique constraint
+
+👉 Usually fine, but:
+
+Frequent query:
+
+Role.objects.filter(tenant=tenant)
+
+👉 Already indexed via FK → OK
+
+3. No validation on name
+
+You allow:
+
+"Manager"
+"manager"
+" MANAGER "
+
+👉 duplicates logically, not technically
+
+4. No soft delete
+
+Deleting a role:
+
+removes it permanently
+
+👉 might break:
+
+historical data
+audit trails
+💥 5. When would this fail?
+🚨 Scenario 1: Missing tenant enforcement
+
+If you do:
+
+Role.objects.get(name="Manager")
+
+👉 Which tenant?
+
+❌ ambiguous → possible data leak
+
+🚨 Scenario 2: Role assigned across tenants
+
+If later:
+
+UserRole(role=role_from_A, tenant_user=from_B)
+
+👉 Cross-tenant security breach
+
+(You already handled this in UserRole.clean() 👍)
+
+🚨 Scenario 3: Duplicate logical roles
+
+User creates:
+
+Manager
+manager
+MANAGER
+
+👉 UI confusion
+
+🚨 Scenario 4: No permissions attached
+
+You create roles but forget to assign permissions:
+
+👉 Role becomes useless
+
+⚡ 6. Is it well optimized?
+👍 Good
+FK auto-index → fast tenant filtering
+Unique constraint → prevents duplicates
+Simple → fast queries
+👎 Could improve
+Optional index:
+
+If you frequently do:
+
+Role.objects.filter(tenant=tenant).order_by("name")
+
+👉 add:
+
+models.Index(fields=["tenant", "name"])
+🧠 7. Mental model
+Tenant (Restaurant)
+│
+├── Roles
+│   ├── Manager
+│   ├── Staff
+│   └── Viewer
+│
+└── Users (via TenantUser)
+
+Then:
+
+User → TenantUser → Role → Permissions
+
+👉 Role is the middle layer of power
+
+🔥 8. How it connects to your goal
+
+Your goal:
+
+“Owner creates roles with checkboxes”
+
+Flow:
+You define permissions (backend)
+create_item, record_usage, open_shift
+Owner creates role:
+Manager → [✓ create_item, ✓ record_usage]
+Role saved in this model
+Permissions linked via:
+RolePermission
+🚀 9. Suggested improvements
+🔧 1. Normalize role name
+def clean(self):
+    self.name = self.name.strip().lower()
+🔧 2. Add save validation
+def save(self, *args, **kwargs):
+    self.full_clean()
+    super().save(*args, **kwargs)
+🔧 3. Optional indexing
+indexes = [
+    models.Index(fields=["tenant", "name"]),
+]
+🔧 4. Optional: soft delete
+is_active = models.BooleanField(default=True)
+✅ Final verdict
+Is this model correct?
+
+✔ YES — strong design
+✔ YES — matches RBAC best practices
+✔ YES — fits multi-tenant architecture
+
+🔥 Most important insight
+
+This model defines:
+
+“What kind of user is this inside a tenant?”
+
+But NOT:
+
+“What can they do?”
+
+That comes from:
+
+Role → RolePermission → Permission
+
+---------------------------------------------------------------------------------------
+"""
+Permission model for the accounts app.
+
+Defines role-based permissions and access control.
+"""
+
+from django.db import models
+
+
+class Permission(models.Model):
+    """
+    Permission model for the accounts app.
+
+    Defines role-based permissions and access control.
+    """
+
+    code = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=255)
+
+    def __str__(self) -> str:
+        return str(self.code)
+
+-----------------------------------ANALYZING
+
+🧠 1. What is the purpose of this model?
+class Permission(models.Model):
+    code = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=255)
+🎯 Core idea
+
+This model defines atomic actions the system allows.
+
+Examples in your system:
+
+create_item
+record_usage
+create_purchase
+open_shift
+manage_users
+
+So instead of saying:
+
+“User is an admin”
+
+You say:
+
+“User has permission: record_usage”
+
+🧩 Why this exists in YOUR architecture
+
+You designed:
+
+User → TenantUser → Role → RolePermission → Permission
+
+So:
+
+Permission = smallest building block
+Role = collection of permissions
+User gets permissions through roles
+
+This is RBAC done properly (decomposed RBAC).
+
+🧱 2. Why this design is good (Pros)
+✅ PRO 1: Extremely flexible (no hardcoded roles)
+
+You said:
+
+“No predefined roles, roles created by owner”
+
+That only works if permissions are atomic and stable.
+
+✔ You define permissions once
+✔ Owners combine them however they want
+
+Example:
+
+Role	Permissions
+Chef	record_usage, view_item
+Manager	manage_users, view_reports
+Storekeeper	create_purchase, record_usage
+✅ PRO 2: Scales cleanly
+
+You will NEVER need to change backend code when:
+
+adding new roles
+changing permissions per tenant
+
+Only admin UI changes.
+
+✅ PRO 3: Multi-tenant safe
+
+Permissions are global definitions:
+
+✔ Same permission set across all tenants
+✔ No duplication per tenant
+✔ Easy auditing
+
+✅ PRO 4: Great for GraphQL frontend
+
+Frontend can:
+
+fetch all permissions
+render checkboxes dynamically
+build roles visually
+⚠️ 3. Trade-offs (important)
+❌ TRADE-OFF 1: Permissions become “too granular”
+
+If you go too deep:
+
+item.create
+item.create.fast
+item.create.bulk
+item.create.with_tax
+
+👉 system becomes complex fast
+
+❌ TRADE-OFF 2: No tenant-level customization here
+
+Because Permission is global:
+
+You cannot easily say:
+
+“Tenant A has extra permission not in system”
+
+Unless you extend model later.
+
+❌ TRADE-OFF 3: Requires good frontend UX
+
+Because:
+
+Owners manage permissions manually
+Too many permissions = confusion
+
+So UI design becomes critical.
+
+❌ TRADE-OFF 4: Query joins at scale
+
+Authorization checks become:
+
+User → TenantUser → Role → RolePermission → Permission
+
+That is:
+
+multiple joins
+frequent checks
+
+If not cached → performance cost
+
+⚠️ 4. When this design can fail
+🚨 Failure case 1: Permission explosion
+
+If you keep adding permissions for every edge case:
+
+👉 system becomes unmanageable
+
+🚨 Failure case 2: Poor caching strategy
+
+If every API request checks DB:
+
+slow API
+high DB load
+
+👉 must cache permissions per user
+
+🚨 Failure case 3: Role misuse
+
+Owners may:
+
+create “God Role”
+assign everything to everyone
+
+👉 RBAC becomes meaningless
+
+🚨 Failure case 4: Missing tenant isolation in permission logic
+
+Your Permission model is global — good — BUT:
+
+If you accidentally check permissions without tenant context → security bug.
+
+⚙️ 5. Is it well indexed?
+Current model:
+code = models.CharField(max_length=100, unique=True)
+✔ This already gives:
+B-tree index automatically (because unique=True)
+
+So:
+
+Field	Indexed?	Why
+code	✅ yes	unique constraint index
+name	❌ no	not indexed
+Should you add index on name?
+
+👉 Only if:
+
+you search permissions by name in UI frequently
+
+Otherwise:
+❌ unnecessary write overhead
+
+🚀 6. Is it optimized?
+✔ YES — for your use case
+
+Because:
+
+small table (usually < 100 rows)
+rarely written
+heavily read
+
+This is ideal for:
+
+“reference table design”
+
+🧠 7. Why each field exists
+🔹 code
+code = models.CharField(max_length=100, unique=True)
+Purpose:
+machine-readable identifier
+used in backend checks
+
+Example:
+
+if user.has_perm("record_usage"):
+
+✔ must be stable
+✔ must never change
+
+🔹 name
+name = models.CharField(max_length=255)
+Purpose:
+human-readable label
+
+Example:
+
+"Record Usage"
+"Create Purchase"
+
+✔ used in UI only
+
+🧭 8. Mental model (VERY important)
+
+Think of it like this:
+
+Permission = capability
+Role = bundle of capabilities
+User = holder of roles
+Tenant = isolation boundary
+⚡ 9. Summary
+👍 Strengths
+Clean RBAC foundation
+Highly flexible
+Multi-tenant ready
+UI-friendly (GraphQL + checkboxes)
+Easy to extend
+👎 Weaknesses
+Can become too granular
+Needs caching for scale
+No tenant-specific permission overrides
+Requires careful UI design
+
+
+
+---------------------------------------------------------------------------------------
+"""
+Permission model for the accounts app.
+
+Defines role-based permissions and access control.
+"""
+
+from django.core.exceptions import ValidationError
+from django.db import models
+
+from apps.accounts.models.permission import Permission
+from apps.accounts.models.role import Role
+
+
+class RolePermission(models.Model):
+    """
+    Maps roles to permissions.
+    """
+
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["role", "permission"],
+                name="unique_role_permission",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.role} → {self.permission}"
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def clean(self):
+        # pylint: disable=no-member
+
+        if not self.role_id:
+            raise ValidationError("Role is required")
+
+        if not self.permission_id:
+            raise ValidationError("Permission is required")
+
+        if self.role and self.role.tenant_id is None:
+            raise ValidationError("Role must belong to a tenant")
+
+
+-----------------------------------ANALYZING
+🧠 1. What is the purpose of RolePermission?
+class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
+🎯 Core idea
+
+This model answers one question:
+
+“Which permissions belong to which role?”
+
+So it connects:
+
+Role → Permission
+
+But indirectly it becomes:
+
+User → Role → Permission
+🧩 In your system
+
+Example:
+
+Role	Permissions
+Manager	create_purchase, view_reports
+Chef	record_usage, view_item
+
+This table stores that mapping.
+
+⚙️ 2. Why this model exists (design reason)
+
+You need this because:
+
+❌ Bad alternative:
+
+Put permissions directly inside Role as JSON or array
+
+Problems:
+
+hard to query
+no relational integrity
+no joins
+no enforcement
+✅ Good design (yours):
+
+Normalized relational table
+
+✔ scalable
+✔ queryable
+✔ enforceable
+✔ clean RBAC
+
+🧠 3. How it fits your architecture
+
+Your full chain:
+
+User
+  ↓
+TenantUser
+  ↓
+Role
+  ↓
+RolePermission  ← THIS MODEL
+  ↓
+Permission
+
+So this is the bridge layer between:
+
+abstract roles
+concrete system capabilities
+👍 4. Strengths of your design
+✅ PRO 1: Fully normalized RBAC
+
+No duplication of permissions per role.
+
+✅ PRO 2: Easy to extend
+
+You can later add:
+
+permission scope (per branch, per warehouse)
+time-based permissions
+conditional permissions
+
+without breaking structure.
+
+✅ PRO 3: Works perfectly with GraphQL UI
+
+Frontend can:
+
+fetch all permissions
+check/uncheck per role
+submit updates cleanly
+✅ PRO 4: Strong database enforcement
+
+This constraint:
+
+UniqueConstraint(fields=["role", "permission"])
+
+prevents:
+
+duplicate role-permission pairs
+⚠️ 5. Trade-offs (important)
+❌ TRADE-OFF 1: Many-to-many explosion
+
+If:
+
+20 roles
+50 permissions
+
+👉 1000 rows in this table (fine)
+
+But if:
+
+enterprise system grows
+
+👉 can become large and heavily joined
+
+❌ TRADE-OFF 2: Join-heavy authorization
+
+Every permission check becomes:
+
+User → TenantUser → Role → RolePermission → Permission
+
+That is:
+
+4 joins minimum
+
+👉 must cache in production
+
+❌ TRADE-OFF 3: No tenant isolation in this model
+
+This is subtle but important.
+
+You rely on:
+
+self.role.tenant_id
+
+BUT:
+
+RolePermission itself has no tenant field
+
+So:
+👉 integrity depends on Role consistency
+
+If Role is corrupted → permissions leak across tenants
+
+❌ TRADE-OFF 4: Clean method is doing too little
+
+Right now:
+
+if not self.role_id:
+
+This is redundant because:
+
+Django already enforces FK presence unless null=True
+
+So this check is mostly defensive, not structural.
+
+🚨 6. When this design can fail
+🚨 Failure case 1: Missing caching
+
+If every request does:
+
+SELECT permission FROM rolepermission ...
+
+👉 system becomes slow at scale
+
+🚨 Failure case 2: Role misuse
+
+If owner creates:
+
+“Super Admin Role”
+assigns everything
+
+👉 RBAC becomes meaningless (ABAC disguised as RBAC)
+
+🚨 Failure case 3: Cross-tenant leakage (big risk)
+
+If any of these happen:
+
+Role incorrectly assigned to wrong tenant
+permission assignment not checked properly in service layer
+
+👉 user could access other tenant data
+
+🚨 Failure case 4: Permission sprawl
+
+Too many permissions like:
+
+create_item_v1
+create_item_v2
+create_item_fast
+
+👉 system becomes unmaintainable
+
+⚠️ 7. Problems in your current clean()
+
+Let’s be precise:
+
+if self.role and self.role.tenant_id is None:
+🔴 Issue
+
+This only checks if tenant_id exists — NOT correctness.
+
+Better logic should be:
+
+if self.role and self.permission:
+    if not self.role.tenant_id:
+        raise ValidationError("Role must belong to a tenant")
+
+BUT more importantly:
+
+👉 You are not validating:
+
+tenant consistency across RolePermission chain
+⚠️ Better validation (important improvement)
+
+You actually want:
+
+if self.role and self.permission:
+    if self.role.tenant_id is None:
+        raise ValidationError("Role must belong to a tenant")
+
+AND optionally:
+
+ensure role belongs to active tenant
+ensure permission exists globally
+🧠 8. Mental model (very important)
+
+Think of this model as:
+
+RolePermission = wiring system
+
+It is:
+
+not business logic
+not user data
+not tenant data
+
+It is:
+
+configuration of capabilities
+
+📊 9. Is it well indexed?
+Current indexes:
+None explicitly defined
+
+BUT:
+
+You already get:
+FK index on role
+FK index on permission
+
+So DB already supports:
+
+fast joins on role
+fast joins on permission
+⚡ Should you add extra index?
+
+Only if you do:
+
+WHERE role_id = X AND permission_id = Y
+
+But you already have:
+
+UniqueConstraint(role, permission)
+
+👉 which creates a composite index automatically
+
+✔ So you're actually fine.
+
+🚀 10. Final verdict
+👍 Strengths
+Clean RBAC junction design
+Fully normalized
+Safe uniqueness constraint
+Works well with GraphQL
+Easy to extend later
+⚠️ Weak points
+No tenant field (relies on Role integrity)
+No caching strategy yet
+Authorization path is join-heavy
+Clean() validation is slightly redundant
+👉 Next logical step
+
+Now that you understand this layer, the REAL system design question is:
+
+🔥 “How do we efficiently check permissions at runtime?”
+
+Because right now:
+
+User → Role → RolePermission → Permission
+
+is correct but slow at scale.
+
+Next step should be:
+
+👉 building a permission resolver system:
+has_permission(user, "record_usage")
+caching strategy (Redis or per-request cache)
+GraphQL middleware enforcement
+
+If you want, we can design that next — that’s where real production RBAC systems become fast and scalable.
+
+
+            
+---------------------------------------------------------------------------------------
+class UserRole(models.Model):
+    tenant_user = models.ForeignKey(TenantUser, on_delete=models.CASCADE)
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+    	indexes = [
+	    models.Index(fields=['tenant_user']),
+	    models.Index(fields=['role']),
+	]
+
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant_user', 'role'],
+                name='unique_user_role'
+            )
+        ]
+
+    def clean(self):
+        if self.tenant_user.tenant_id != self.role.tenant_id:
+            raise ValidationError("Tenant mismatch")
+            
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+   def __str__(self):
+        return f"{self.tenant_user} → {self.role}" 
+        
+        
+-----------------------------------ANALYZING
+
+🧠 1. What is UserRole actually doing?
+class UserRole(models.Model):
+    tenant_user = models.ForeignKey(TenantUser, on_delete=models.CASCADE)
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+🎯 Purpose
+
+This model answers:
+
+“Which roles does this user have inside a tenant?”
+
+So your full chain becomes:
+
+User → TenantUser → UserRole → Role → RolePermission → Permission
+🧩 Why you need this layer
+
+Because in your system:
+
+a user can belong to multiple tenants
+a user can have multiple roles per tenant
+
+So you need a many-to-many mapping WITH tenant context
+
+⚙️ 2. What this model represents (important mental model)
+
+Think of it as:
+
+UserRole = assignment of responsibilities inside a tenant
+
+Not permissions.
+
+Not identity.
+
+Just:
+
+“What hat is this user wearing in this tenant?”
+
+👍 3. Strengths of your design
+✅ PRO 1: Proper RBAC separation
+
+You did NOT do this (bad design):
+
+User.roles = JSONField()
+
+Instead you used:
+
+✔ relational mapping
+✔ normalized structure
+✔ queryable system
+
+✅ PRO 2: Tenant-safe role assignment
+
+This check is critical:
+
+if self.tenant_user.tenant_id != self.role.tenant_id:
+    raise ValidationError("Tenant mismatch")
+
+This ensures:
+
+A user in Tenant A cannot get roles from Tenant B
+
+🔥 This is your core multi-tenant security boundary
+
+✅ PRO 3: Supports multi-role users
+
+Example:
+
+User	Roles
+John	Chef, Cashier
+
+This model allows that cleanly.
+
+✅ PRO 4: Fast lookup design (with indexes)
+indexes = [
+    Index(fields=['tenant_user']),
+    Index(fields=['role']),
+]
+
+So you can efficiently query:
+
+all roles of a user
+all users in a role
+⚠️ 4. Trade-offs of this design
+❌ TRADE-OFF 1: Extra join layer
+
+Your permission resolution becomes:
+
+User → TenantUser → UserRole → Role → RolePermission → Permission
+
+That is 5 hops
+
+👉 Good for normalization
+👉 Bad for raw performance without caching
+
+❌ TRADE-OFF 2: Redundant indexing risk
+
+You already have:
+
+FK index on tenant_user
+FK index on role
+
+So explicit indexes:
+
+Index(fields=['tenant_user'])
+Index(fields=['role'])
+
+👉 are mostly redundant unless:
+
+you expect extremely high query volume
+or composite indexes are needed
+❌ TRADE-OFF 3: No uniqueness on tenant_user alone
+
+You only enforce:
+
+UniqueConstraint(['tenant_user', 'role'])
+
+BUT NOT:
+
+“only one active role per user per tenant”
+or role limits
+
+So business rules are fully open-ended
+
+❌ TRADE-OFF 4: No soft-delete / role history
+
+Right now:
+
+assignment is permanent until deleted
+
+So you cannot track:
+
+role history
+role revocation timeline
+🚨 5. When this design can fail
+🚨 Failure case 1: Missing tenant enforcement elsewhere
+
+You rely on:
+
+tenant_user.tenant_id == role.tenant_id
+
+If anywhere else:
+
+TenantUser is mis-assigned
+Role is mis-linked
+
+👉 system breaks security boundary
+
+🚨 Failure case 2: No caching layer
+
+At scale:
+
+Every request might compute:
+
+User → Roles → Permissions
+
+👉 slow API responses under load
+
+🚨 Failure case 3: Role explosion
+
+If owners create:
+
+Chef_1
+Chef_2
+Chef_3
+
+instead of structured roles
+
+👉 system becomes unmanageable
+
+🚨 Failure case 4: Inconsistent role assignment logic
+
+If roles are assigned:
+
+in multiple services
+without central validation
+
+👉 inconsistent permissions will appear
+
+⚠️ 6. Clean method evaluation
+if self.tenant_user.tenant_id != self.role.tenant_id:
+✔ This is GOOD
+
+Because it enforces:
+
+cross-table integrity at application level
+BUT limitation:
+
+It assumes:
+
+both FK objects are already valid
+
+So it does NOT protect against:
+
+corrupted database state
+race conditions (rare but possible)
+⚡ 7. Save + full_clean pattern
+self.full_clean()
+super().save(*args, **kwargs)
+✔ Pros:
+prevents invalid data from entering DB
+enforces model-level integrity
+❌ Cons:
+adds DB queries (clean may hit DB)
+slows bulk inserts
+🧠 8. Mental model (VERY important)
+
+Think of this system as layers:
+
+Permission   → WHAT can be done
+Role         → WHY/which job
+UserRole     → WHO has which job
+TenantUser   → WHERE (tenant context)
+
+👉 UserRole = assignment layer (bridge between identity and responsibility)
+
+📊 9. Is it well indexed?
+Yes — but slightly over-indexed
+You already get automatically:
+FK index on tenant_user
+FK index on role
+
+So this:
+
+Index(fields=['tenant_user'])
+Index(fields=['role'])
+
+is:
+
+👉 partially redundant
+
+✔ Better future optimization (optional)
+
+If your queries grow, you may replace with:
+
+Index(fields=['tenant_user', 'role'])
+
+for faster lookups.
+
+🚀 10. Final verdict
+👍 Strengths
+Clean RBAC assignment layer
+Strong tenant isolation check
+Normalized relational design
+Supports multi-role users
+Easy to extend for audit/history later
+⚠️ Weak points
+Extra join depth in permission resolution
+Slight redundant indexing
+No role history tracking
+Depends heavily on correct tenant modeling elsewhere
+🔥 Big picture insight (important)
+
+Your RBAC system is now structurally correct, but:
+
+⚠️ Performance and caching layer is what will determine production success.
+
+Because:
+
+👉 structure = correct
+👉 runtime permission checking = expensive
+
+👉 Next step (high value)
+
+If you want to level this system up, the next thing we should design is:
+
+🚀 “Permission resolution engine”
+
+That includes:
+
+has_permission(user, "record_usage")
+caching (Redis or per-request cache)
+GraphQL middleware integration
+query optimization (precomputed permission sets)
+
+That’s where your system goes from:
+
+“correct design” → “production-grade system”
+
+
+
+---------------------------------------------------------------------------------------
+class Unit(models.Model):
+
+    class UnitCategory(models.TextChoices):
+        WEIGHT = "WEIGHT", "Weight"
+        VOLUME = "VOLUME", "Volume"
+        COUNT = "COUNT", "Count"
+
+    name = models.CharField(max_length=50)
+    symbol = models.CharField(max_length=10)
+
+    category = models.CharField(
+        max_length=20,
+        choices=UnitCategory.choices
+    )
+
+    conversion_factor = models.FloatField(
+        help_text="Relative to base unit (e.g., g=1, kg=1000)"
+    )
+
+    is_base_unit = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['symbol', 'category'],
+                name='unique_unit_symbol_category'
+            ),
+            models.UniqueConstraint(
+                fields=['category'],
+                condition=models.Q(is_base_unit=True),
+                name='one_base_unit_per_category'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['category']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.symbol})"
+
+    def clean(self):
+        if self.conversion_factor <= 0:
+            raise ValidationError("Conversion factor must be positive")
+
+        if self.is_base_unit and self.conversion_factor != 1:
+            raise ValidationError("Base unit must have conversion_factor = 1")
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+        
+        
+-----------------------------------ANALYZING
+🧠 1. What is the purpose of this model?
+🎯 Core idea
+
+This model defines:
+
+“How do we measure inventory items?”
+
+In your restaurant system:
+
+Oil → liters
+Rice → kilograms
+Eggs → pieces
+
+So instead of storing raw numbers, you standardize measurement logic.
+
+🧩 Why this is important in YOUR system
+
+Because your system tracks:
+
+purchases
+usage
+stock levels
+
+Without a unit system:
+
+5 (what? kg? liters? pieces?) → meaningless
+
+With units:
+
+5 liters oil
+2 kg rice
+⚙️ 2. What each field really does
+🔹 name
+name = models.CharField(max_length=50)
+
+Human-readable label:
+
+Kilogram
+Liter
+Piece
+
+✔ UI display only
+
+🔹 symbol
+symbol = models.CharField(max_length=10)
+
+Short form:
+
+kg
+L
+pcs
+
+✔ used in UI + reports
+
+🔹 category
+category = models.CharField(
+    choices=UnitCategory.choices
+)
+🎯 Purpose:
+
+Groups units into logical measurement systems:
+
+Category	Example units
+WEIGHT	kg, g
+VOLUME	L, ml
+COUNT	pcs
+
+✔ helps validation + UI filtering
+
+🔹 conversion_factor
+conversion_factor = models.FloatField()
+🧠 This is the MOST IMPORTANT FIELD
+
+It defines:
+
+“How this unit relates to the base unit”
+
+Example:
+
+Unit	Factor
+g	1
+kg	1000
+mg	0.001
+
+So:
+
+1 kg = 1000 g
+
+✔ enables stock conversion logic
+
+🔹 is_base_unit
+is_base_unit = models.BooleanField(default=False)
+🎯 Purpose:
+
+Defines the “anchor unit” per category.
+
+Example:
+
+WEIGHT → grams is base
+VOLUME → milliliters is base
+
+✔ ensures consistent math
+
+📐 3. Why constraints exist (VERY important)
+🔸 Constraint 1: uniqueness
+UniqueConstraint(fields=['symbol', 'category'])
+Why?
+
+Prevents:
+
+duplicate units in same category
+
+Example blocked:
+
+kg (WEIGHT)
+kg (VOLUME) ❌ invalid ambiguity
+🔸 Constraint 2: one base unit per category
+condition=models.Q(is_base_unit=True)
+🎯 Meaning:
+
+Only ONE base unit per category.
+
+Example:
+
+✔ WEIGHT:
+
+grams (base)
+
+✔ VOLUME:
+
+ml (base)
+
+❌ cannot have 2 base units for same category
+
+👍 4. Strengths of this design
+✅ PRO 1: Enables all stock math
+
+You can now safely do:
+
+convert purchases → base unit
+calculate stock usage
+normalize reports
+✅ PRO 2: Scales well
+
+You can add:
+
+grams
+kilograms
+liters
+bottles
+cartons
+
+without changing schema
+
+✅ PRO 3: Clean separation of concerns
+Unit = measurement logic
+Item = product
+Stock = quantity tracking
+
+✔ very clean domain modeling
+
+✅ PRO 4: Great for analytics
+
+You can:
+
+aggregate usage
+normalize consumption across items
+
+Example:
+
+“Total oil used this month = 120 liters”
+
+⚠️ 5. Trade-offs (important)
+❌ TRADE-OFF 1: Float precision issues
+FloatField
+Problem:
+
+Floating point errors:
+
+0.1 + 0.2 ≠ 0.3 exactly
+
+👉 risky for inventory systems
+
+✔ Better:
+
+DecimalField
+❌ TRADE-OFF 2: Business logic in model
+clean()
+
+This is fine, BUT:
+
+conversion rules may evolve
+different tenants may want custom units later
+
+So:
+👉 logic may need to move to service layer later
+
+❌ TRADE-OFF 3: No tenant isolation
+
+This model is GLOBAL
+
+That means:
+
+all tenants share same units
+
+✔ Good for standardization
+❌ Bad if tenant-specific units are needed
+
+❌ TRADE-OFF 4: Base unit logic is fragile
+
+You rely on:
+
+is_base_unit
+
+BUT:
+
+nothing enforces actual consistency between units
+conversion_factor must be manually correct
+🚨 6. When this design can fail
+🚨 Failure case 1: Wrong conversion factor
+
+If someone enters:
+
+kg = 10 instead of 1000
+
+👉 entire stock system becomes wrong
+
+🚨 Failure case 2: Float rounding errors
+
+Stock math becomes:
+
+slightly inaccurate over time
+🚨 Failure case 3: No tenant-specific customization
+
+If:
+
+restaurant A uses “crate”
+restaurant B uses “box”
+
+👉 cannot model that cleanly unless you extend system
+
+🚨 Failure case 4: Misuse of base unit flag
+
+If multiple units incorrectly marked:
+
+system still allows it unless DB constraint is enforced properly
+⚙️ 7. Indexing analysis
+Index(fields=['category'])
+✔ What this gives you:
+
+Fast queries like:
+
+WHERE category = 'WEIGHT'
+❓ Is this enough?
+
+Yes — because:
+
+small reference table
+low write frequency
+mostly read-heavy
+
+✔ This is correctly indexed
+
+🧠 8. Mental model
+
+Think of this model as:
+
+Unit = language of measurement
+
+Then:
+
+Item = noun (oil, rice)
+Unit = grammar (kg, L)
+Stock = sentence (5 kg oil)
+⚡ 9. Clean evaluation
+👍 Strengths
+Strong normalization
+Good constraint design
+Supports conversions
+Scales well for inventory systems
+Efficient indexing
+⚠️ Weaknesses
+Uses float instead of Decimal
+No tenant isolation
+Business logic slightly embedded in model
+Conversion correctness not enforced deeply
+🔥 10. Key insight (important for your system)
+
+This model is NOT just metadata.
+
+It is:
+
+🧠 the mathematical backbone of your inventory accuracy
+
+If this model is wrong → everything downstream becomes wrong:
+
+stock
+usage
+purchase reports
+analytics
+👉 Next best step
+
+If you want to go deeper into system correctness, the next critical model to analyze is:
+
+🔥 Item + Stock
+
+Because that’s where:
+
+unit conversions
+inventory tracking
+real business logic
+
+all collide.
+
+That’s where most real-world bugs happen.
+
+
+
+---------------------------------------------------------------------------------------
+from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=100)
+
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['tenant', 'name'], name='cat_tenant_name_idx'),
+            models.Index(fields=['parent', 'tenant'], name='cat_parent_tenant_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'parent'],
+                name='unique_category_hierarchy'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        parent = self.parent
+        while parent:
+            if parent == self:
+                raise ValidationError("Circular category hierarchy detected")
+            parent = parent.parent
+            
+            
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+    	
+-----------------------------------ANALYZING    	
+    	
+    	
+🧠 1. What is the purpose of this model?
+🎯 Core idea
+
+This model defines:
+
+“How do we organize items inside a tenant?”
+
+In your restaurant system:
+
+Food
+Drinks
+Cleaning supplies
+Cooking ingredients
+
+So instead of a flat list of items, you get:
+
+Food
+ ├── Rice
+ ├── Meat
+Drinks
+ ├── Soft drinks
+ ├── Water
+🧩 Why this matters in YOUR system
+
+Because your system tracks:
+
+purchases
+usage
+stock
+reporting
+
+Without categories:
+
+analytics is flat and useless
+inventory becomes hard to manage
+🧱 2. Field-by-field breakdown
+🔹 name
+name = models.CharField(max_length=100)
+Purpose:
+
+Human-readable category name:
+
+“Food”
+“Beverages”
+
+✔ simple, UI-facing
+
+🔹 parent (SELF-REFERENTIAL FK)
+parent = models.ForeignKey('self', ...)
+🎯 This is the MOST IMPORTANT part
+
+This enables:
+
+hierarchical categories (tree structure)
+
+Example:
+Food
+ ├── Grains
+ │     ├── Rice
+ │     ├── Wheat
+ ├── Protein
+       ├── Chicken
+💡 Why this is powerful
+
+Instead of flat grouping:
+
+you can drill down
+you can aggregate upward
+
+Example:
+
+“Total usage of all Food items”
+
+⚠️ Trade-off
+
+Tree structures are:
+
+harder to query
+require recursion or special queries
+🔹 tenant
+tenant = models.ForeignKey('tenants.Tenant')
+🎯 Purpose:
+
+Ensures:
+
+Categories are isolated per restaurant/company
+
+Why this matters
+
+Without it:
+
+one tenant could see another tenant’s categories
+
+👉 catastrophic in multi-tenant systems
+
+🔹 created_at
+auto_now_add=True
+Purpose:
+auditing
+analytics
+history tracking
+📐 3. Meta design decisions
+🔸 Ordering
+ordering = ['name']
+Effect:
+
+Default sorting:
+
+alphabetical categories in UI
+
+✔ improves UX
+
+🔸 Index 1
+Index(fields=['tenant', 'name'])
+Why this exists:
+
+Optimizes queries like:
+
+WHERE tenant_id = X ORDER BY name
+
+✔ very common in UI dropdowns
+
+🔸 Index 2 (important for tree queries)
+Index(fields=['parent', 'tenant'])
+Why this exists:
+
+Optimizes:
+
+fetching children categories
+building tree views
+
+Example:
+
+WHERE parent_id = NULL AND tenant_id = X
+
+or
+
+WHERE parent_id = Y
+🔸 Unique constraint
+UniqueConstraint(fields=['tenant', 'name', 'parent'])
+Meaning:
+
+Inside a tenant:
+
+category names must be unique under the same parent
+Example:
+
+Allowed:
+
+Food
+  ├── Rice
+Drinks
+  ├── Rice  ✅ (different parent)
+
+Not allowed:
+
+Food
+  ├── Rice
+  ├── Rice ❌ duplicate under same parent
+👍 4. Strengths of this design
+✅ PRO 1: Supports hierarchical organization
+
+This is essential for:
+
+reporting
+filtering
+analytics
+✅ PRO 2: Multi-tenant safe
+
+Every tenant has isolated taxonomy.
+
+✅ PRO 3: Efficient querying for UI
+
+Indexes support:
+
+dropdowns
+tree loading
+filtering
+✅ PRO 4: Flexible structure
+
+You can model:
+
+shallow categories (flat)
+deep hierarchies (tree)
+⚠️ 5. Trade-offs (important)
+❌ TRADE-OFF 1: Tree traversal complexity
+
+This part:
+
+parent.parent.parent...
+
+means:
+
+recursion needed
+inefficient in deep trees
+❌ TRADE-OFF 2: No depth limit enforcement
+
+You can accidentally create:
+
+A → B → C → D → E → F ...
+
+👉 deep nesting = slow queries
+
+❌ TRADE-OFF 3: Potential performance issue for large trees
+
+Without caching or materialized paths:
+
+tree rendering becomes expensive
+❌ TRADE-OFF 4: Deletion risk (CASCADE behavior elsewhere)
+
+If parent deleted:
+
+children become orphaned (NULL parent)
+
+This may or may not be what you want
+
+🚨 6. When this design can fail
+🚨 Failure case 1: Circular reference
+
+You already prevent it:
+
+if parent == self:
+
+BUT:
+
+👉 only checks direct cycle
+NOT deep cycles like:
+
+A → B → C → A
+🚨 Failure case 2: Deep hierarchy performance
+
+If categories go too deep:
+
+queries slow down
+UI becomes slow
+🚨 Failure case 3: Cross-tenant leakage bug
+
+If any query forgets tenant filter:
+
+users may see other tenant categories
+🚨 Failure case 4: Duplicate category logic confusion
+
+Because uniqueness depends on:
+
+(name + parent + tenant)
+
+it can be confusing in UI validation
+
+⚙️ 7. Clean method analysis
+while parent:
+    if parent == self:
+👍 Good:
+prevents direct circular reference
+⚠️ Limitation:
+does NOT detect indirect cycles properly
+
+Better approach:
+
+track visited nodes
+or enforce via DB logic / constraints layer
+🧠 8. Mental model
+
+Think of this model as:
+
+Category = organizational tree for inventory
+
+It defines:
+
+“How humans think about grouping items”
+
+Not:
+
+stock
+pricing
+transactions
+
+Just structure.
+
+📊 9. Indexing evaluation
+You did it correctly 👍
+Index 1:
+(tenant, name)
+
+✔ fast UI listing
+
+Index 2:
+(parent, tenant)
+
+✔ fast tree building
+
+Verdict:
+
+✔ Proper indexing for expected usage patterns
+
+🚀 10. Final verdict
+👍 Strengths
+Clean hierarchical design
+Multi-tenant safe
+Good indexing strategy
+Strong uniqueness constraint
+UI-friendly structure
+⚠️ Weak points
+Tree traversal can become expensive
+Cycle detection is partial
+No depth limit enforcement
+Deletion strategy may need refinement later
+🔥 Big insight (important for your system)
+
+This model is NOT just “categories”.
+
+It is:
+
+🧠 the navigation system of your entire inventory UI and reporting layer
+
+If this model breaks:
+
+item organization breaks
+reporting breaks
+analytics becomes messy
+            
+            
+                      
+---------------------------------------------------------------------------------------
+from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=200)
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT)
+
+    category = models.ForeignKey(Category, null=True, on_delete=models.SET_NULL)
+
+    sku = models.CharField(max_length=50, null=True, blank=True)
+    barcode = models.CharField(max_length=100, blank=True)
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'name']),
+            models.Index(fields=['tenant', 'category']),
+        ]
+        
+        
+   def clean(self):
+	    if self.category and self.category.tenant_id != self.tenant_id:
+		raise ValidationError("Category must belong to same tenant")
+		
+   def save(self, *args, **kwargs):
+	    self.full_clean()
+	    return super().save(*args, **kwargs)
+        
+   def __str__(self):
+        return self.name
+        
+        
+-----------------------------------ANALYZING  
+ 🧠 1. Purpose of the Item model
+This is your core inventory entity.
+It represents:
+
+“Something the restaurant buys, stores, and consumes over time.”
+
+Examples:
+
+
+Cooking oil
+
+
+Rice
+
+
+Chicken
+
+
+Soap (cleaning supplies)
+
+
+In your system, everything revolves around this model:
+
+
+Purchases add stock for an Item
+
+
+Usage deducts stock from an Item
+
+
+Stock table tracks current quantity
+
+
+Category groups Items
+
+
+Unit defines measurement type
+
+
+👉 So this is a central hub model in your domain.
+
+🧩 2. Field-by-field breakdown
+🔹 name
+name = models.CharField(max_length=200)
+Why it exists:
+Human-readable identifier.
+Trade-off:
+
+
+❌ Not unique → same names possible across tenants/items
+
+
+✔ Flexible naming
+
+
+
+🔹 tenant
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+Why it exists:
+This is multi-tenancy isolation
+Every item belongs to exactly one restaurant/company.
+Behavior:
+
+
+Delete tenant → deletes all items
+
+
+Enables data separation between businesses
+
+
+
+🔹 unit
+unit = models.ForeignKey(Unit, on_delete=models.PROTECT)
+Why:
+Defines measurement type:
+
+
+liters
+
+
+kg
+
+
+pieces
+
+
+Why PROTECT matters:
+Prevents deleting units that are used.
+👉 This is data integrity protection
+
+🔹 category
+category = models.ForeignKey(Category, null=True, on_delete=models.SET_NULL)
+Why:
+Organize items:
+
+
+Food
+
+
+Cleaning
+
+
+Drinks
+
+
+Why SET_NULL:
+If category is deleted → item still exists
+✔ avoids accidental data loss
+
+🔹 sku / barcode
+Inventory identifiers.
+Why:
+
+
+integration with suppliers
+
+
+scanning systems
+
+
+future POS integration
+
+
+Trade-off:
+
+
+optional → no strict enforcement
+
+
+may lead to duplicates if not controlled elsewhere
+
+
+
+🔹 is_active
+Soft delete alternative.
+Why:
+Instead of deleting items:
+
+
+hide them from UI
+
+
+preserve historical data
+
+
+
+🔹 timestamps
+created_at
+Used for:
+
+
+analytics
+
+
+audit
+
+
+tracking item lifecycle
+
+
+
+⚙️ 3. Validation logic (clean)
+def clean(self):    if self.category and self.category.tenant_id != self.tenant_id:        raise ValidationError("Category must belong to same tenant")
+Why this exists
+This is a tenant isolation safety net
+Prevents:
+❌ Item from Tenant A using Category from Tenant B
+
+Big architectural idea here:
+Even though DB allows FK relationships,
+👉 your system enforces business boundaries
+
+📊 4. Indexing strategy
+indexes = [    models.Index(fields=['tenant', 'name']),    models.Index(fields=['tenant', 'category']),]
+Why composite indexes?
+Because your queries will look like:
+Very common queries:
+
+
+“All items for tenant”
+
+
+“Search item by name within tenant”
+
+
+“Filter by category within tenant”
+
+
+
+Why NOT just FK indexes?
+You are correct to question this:
+Django already indexes:
+
+
+tenant_id
+
+
+category_id
+
+
+unit_id
+
+
+
+So what do your indexes add?
+✔ They optimize combined filters:
+Example:
+WHERE tenant_id = X AND name = Y
+or
+WHERE tenant_id = X AND category_id = Y
+
+⚖️ Trade-off
+Pros:
+
+
+faster reads (critical for dashboards/search)
+
+
+Cons:
+
+
+slower writes (every insert/update updates indexes)
+
+
+more storage
+
+
+
+💡 Key insight:
+You are optimizing for:
+
+read-heavy inventory system
+
+That is correct for your domain.
+
+⚖️ 5. Trade-offs of this design
+👍 Pros
+
+
+Strong multi-tenancy isolation
+
+
+Clean relational structure
+
+
+Flexible item structure
+
+
+Good query performance
+
+
+Supports future scaling (POS, analytics)
+
+
+
+👎 Cons
+
+
+No SKU uniqueness enforcement
+
+
+No tenant-level uniqueness constraints
+
+
+No soft validation for duplicate items
+
+
+Indexes increase write cost
+
+
+Clean() only runs if you use .save() correctly
+
+
+
+💥 6. When this design fails
+❌ Case 1: High write throughput system
+If you scale to:
+
+
+thousands of transactions per second
+
+
+👉 indexes become bottleneck
+
+❌ Case 2: Missing save() enforcement
+If someone does:
+Item.objects.create(...)
+without override safety elsewhere → clean() might be bypassed in some flows (e.g. bulk operations depending on usage patterns)
+
+❌ Case 3: No SKU enforcement
+You may get:
+
+
+duplicate inventory items
+
+
+supplier mismatches
+
+
+
+❌ Case 4: Cross-tenant bugs (critical risk)
+If validation is missed anywhere else:
+👉 tenant isolation can break silently
+
+🧪 7. How this model supports your goal
+Your goal:
+
+track purchases → track usage → auto-alert low stock
+
+This model is essential because:
+Flow:
+
+
+Purchase creates stock increase for Item
+
+
+Usage reduces stock for Item
+
+
+Stock model references Item
+
+
+Alerts are computed from Item + Stock
+
+
+👉 Item is the anchor entity of consumption tracking
+
+🧠 Final mental model
+Think of it like this:
+TENANT   ↓ ITEM  ← core asset being tracked   ↓ UNIT (how we measure it)   ↓ CATEGORY (how we organize it)   ↓ PURCHASE / USAGE (events affecting it)   ↓ STOCK (current state derived from events)
+
+If you want next step, we can go deeper into:
+🔥 “Stock model design (this is where most systems fail)”
+or
+🔥 “Why your RBAC + Tenant isolation can break in production”
+or
+🔥 “How to redesign this into event-driven inventory (much more scalable)”
+Just tell me which layer you want to attack next.
+
+
+
+---------------------------------------------------------------------------------------
+
+class Stock(models.Model):
+    item = models.OneToOneField(Item, on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    current_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+    
+    class Meta:
+	indexes = [
+	    models.Index(fields=['tenant']),
+	]
+	
+	constraints = [
+	    models.UniqueConstraint(
+		fields=['tenant', 'item'],
+		name='unique_stock_per_tenant_item'
+	    )
+	]
+
+    def clean(self):
+	    if self.threshold < 0:
+		raise ValidationError("Threshold cannot be negative")
+
+	    if self.item.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+		
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+-----------------------------------ANALYZING      	
+    	
+🧠 1. Purpose of Stock model
+This model answers one question:
+
+“How much of each item is currently available?”
+
+In your system:
+
+
+Purchase increases stock
+
+
+Usage decreases stock
+
+
+Stock is the computed current state
+
+
+👉 This is your real-time inventory snapshot
+
+🧩 2. Field-by-field breakdown
+🔹 item = OneToOneField(Item)
+item = models.OneToOneField(Item, on_delete=models.CASCADE)
+Why OneToOne?
+Because:
+
+Each item must have exactly one stock record
+
+Meaning:
+
+
+1 Item → 1 Stock row
+
+
+You cannot have multiple stock records per item
+
+
+
+👍 Pros
+
+
+Simple lookup
+
+
+Fast access: item.stock
+
+
+Prevents duplicates
+
+
+
+👎 Cons
+
+
+Less flexible for advanced tracking:
+
+
+per-location stock
+
+
+per-warehouse stock
+
+
+historical stock snapshots
+
+
+
+
+👉 You’ve chosen a simple inventory model, not enterprise-level warehousing.
+
+🔹 tenant
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+Why it exists (IMPORTANT):
+Even though item already has tenant:
+👉 You are duplicating tenant for performance and safety.
+
+Why this is done:
+
+
+Faster queries: no JOIN needed
+
+
+Safer filtering: avoids cross-tenant mistakes
+
+
+Enables tenant-level indexing
+
+
+
+⚖️ Trade-off
+ProsConsFaster queriesData duplicationSafer isolationRisk of inconsistency
+
+🔹 current_quantity
+current_quantity = models.DecimalField(...)
+This is the CORE VALUE
+Represents:
+
+“How much is physically available right now”
+
+Why DecimalField?
+
+
+avoids floating point errors
+
+
+critical for financial + inventory accuracy
+
+
+
+Example:
+
+
+2.5 liters oil
+
+
+10.75 kg rice
+
+
+
+🔹 threshold
+threshold = models.DecimalField(...)
+Purpose:
+Defines:
+
+“When should we alert the owner?”
+
+Example:
+
+
+threshold = 5 liters
+
+
+current = 4.8 liters → trigger alert
+
+
+
+This enables:
+
+
+low stock alerts
+
+
+auto-reordering system (future feature)
+
+
+
+⚙️ 3. Constraints & Indexing
+🔹 Index
+indexes = [    models.Index(fields=['tenant']),]
+What it optimizes:
+Common query:
+SELECT * FROM stock WHERE tenant_id = ?
+Why it matters:
+Dashboard loads stock per restaurant → very frequent query
+
+🔹 Unique Constraint
+models.UniqueConstraint(    fields=['tenant', 'item'],    name='unique_stock_per_tenant_item')
+Purpose:
+Prevents duplicate stock rows per tenant-item pair
+
+But wait — you already have:
+item = OneToOneField(Item)
+So is this redundant?
+YES — partially.
+
+⚠️ Important insight
+You are enforcing uniqueness twice:
+LayerRuleDatabase FK1 stock per itemConstraint1 stock per tenant+item
+
+⚖️ Trade-off
+Pros:
+
+
+extra safety
+
+
+tenant isolation protection
+
+
+Cons:
+
+
+redundant constraint
+
+
+slightly slower writes
+
+
+harder to maintain consistency
+
+
+
+🧠 4. Validation logic (clean)
+if self.threshold < 0:    raise ValidationError("Threshold cannot be negative")
+Why:
+Prevents nonsense data:
+
+
+negative alerts make no sense
+
+
+
+if self.item.tenant_id != self.tenant_id:    raise ValidationError("Tenant mismatch")
+This is CRITICAL
+It enforces:
+
+“Stock must belong to same tenant as item”
+
+
+Why this is needed
+Because Django does NOT enforce cross-model tenant safety automatically.
+So without this:
+❌ Item from Tenant A could link to Stock of Tenant B
+👉 This is a multi-tenant security guard
+
+⚙️ 5. Save enforcement
+def save(self, *args, **kwargs):    self.full_clean()    super().save(*args, **kwargs)
+Why this matters:
+Ensures:
+
+
+clean() always runs
+
+
+invalid data cannot be saved via .save()
+
+
+
+BUT IMPORTANT TRADE-OFF:
+This does NOT protect:
+
+
+bulk_create()
+
+
+raw SQL inserts
+
+
+some ORM edge cases
+
+
+👉 So it's a soft enforcement, not a hard guarantee
+
+⚖️ 6. Trade-offs of this design
+👍 Strengths
+1. Fast reads
+
+
+stock lookup is instant
+
+
+2. Simple mental model
+
+
+one item → one stock
+
+
+3. Good for restaurant use case
+
+
+small/medium scale inventory
+
+
+4. Strong tenant safety
+
+
+prevents cross-tenant leakage
+
+
+
+👎 Weaknesses
+1. No history tracking
+You only store CURRENT state
+You CANNOT answer:
+
+
+“what was stock yesterday?”
+
+
+
+2. No audit trail
+Stock changes are invisible unless logged elsewhere
+
+3. Risk of desync
+If:
+
+
+purchase updates stock incorrectly
+
+
+usage fails to deduct
+
+
+👉 Stock becomes wrong
+
+4. Not event-driven
+You are storing STATE, not EVENTS
+
+💥 7. When this design fails
+❌ Case 1: Concurrency (VERY IMPORTANT)
+Two users at same time:
+
+
+User A: uses 1L oil
+
+
+User B: uses 1L oil
+
+
+If not locked:
+👉 both read same stock → overwrite issue
+
+❌ Case 2: High scale systems
+For large chains:
+
+
+multiple branches
+
+
+warehouses
+
+
+👉 OneToOneStock becomes limiting
+
+❌ Case 3: Missing transactional control
+If usage/purchase not wrapped in DB transaction:
+👉 stock becomes inconsistent
+
+❌ Case 4: No audit requirement
+If owner asks:
+
+“Why did stock drop suddenly?”
+
+👉 You cannot explain without logs
+
+🧪 8. How this fits your system
+Your full flow:
+Purchase
++20L oil → Stock increases
+Usage
+-2L oil → Stock decreases
+Stock
+Current = 18LThreshold = 5L → alert system triggers later
+
+🧠 Final mental model
+ITEM (what exists)   ↓PURCHASE (adds)   ↓USAGE (subtracts)   ↓STOCK (current truth)   ↓ALERT (threshold trigger)
+
+🚀 Key insight (important)
+Right now your system is:
+
+STATE-BASED inventory system
+
+A more advanced system would be:
+
+EVENT-BASED inventory system (ledger model)
+
+That’s what big systems like SAP, Odoo, etc use.
+
+If you want next step, I strongly recommend:
+🔥 “How to fix stock concurrency bugs (real production issue)”
+or
+🔥 “How to redesign Stock into an event ledger (enterprise-level design)”
+Both will take your system from “good” → “production-grade serious”.
+
+
+
+
+---------------------------------------------------------------------------------------            
+class ItemAssignment(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE)
+    tenant_user = models.ForeignKey('tenants.TenantUser', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    assigned_by = models.ForeignKey(
+        'tenants.TenantUser',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='assignments_made'
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant', 'tenant_user', 'is_active'],
+                name='assign_tenant_user_active_idx'
+            ),
+            models.Index(
+                fields=['tenant', 'item', 'is_active'],
+                name='assign_tenant_item_active_idx'
+            ),
+        ]
+        constraints = [
+	    models.UniqueConstraint(
+		fields=['tenant', 'item', 'tenant_user'],
+		name='unique_active_assignment',
+		condition=models.Q(is_active=True)
+	    )
+	]
+
+    def clean(self):
+    
+        if self.is_active and self.ended_at:
+	    raise ValidationError("Active assignment cannot have ended_at")
+
+	if not self.is_active and not self.ended_at:
+	    raise ValidationError("Inactive assignment must have ended_at")
+        
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.tenant_user.tenant_id != self.tenant_id:
+	    raise ValidationError("Tenant mismatch")  
+	    
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+
+-----------------------------------ANALYZING  
+🧠 1. Purpose of ItemAssignment
+
+This model answers:
+
+“Who is responsible for using a specific item, and when?”
+
+In your restaurant system, this means:
+Assign cooking oil to Kitchen staff
+Assign cleaning supplies to cleaners
+Track accountability of usage
+Without this model:
+
+You only know:
+
+item was used
+With this model:
+
+You know:
+
+WHO used it
+WHEN they were responsible
+WHETHER they are still responsible
+
+👉 This is accountability tracking
+
+🧩 2. Field-by-field breakdown
+🔹 item
+item = models.ForeignKey(Item, on_delete=models.CASCADE)
+Meaning:
+
+What resource is being assigned
+
+Examples:
+
+Cooking oil
+Rice
+Cleaning detergent
+🔹 tenant_user
+tenant_user = models.ForeignKey('tenants.TenantUser', on_delete=models.CASCADE)
+Meaning:
+
+The staff member responsible for the item
+
+Not a global user — but tenant-scoped user
+
+🔹 tenant
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+Why duplicate tenant?
+
+Because:
+
+faster filtering
+safer validation
+avoids joins in queries
+⚖️ Trade-off:
+redundancy vs performance
+🔹 assigned_at
+auto_now_add=True
+
+When assignment started.
+
+Used for:
+
+audit logs
+reporting usage over time
+🔹 ended_at
+null=True
+
+When assignment ended.
+
+Meaning:
+null = still active assignment
+filled = historical assignment
+🔹 assigned_by
+related_name='assignments_made'
+Meaning:
+
+Who created the assignment
+
+Example:
+
+Manager assigns oil to chef
+
+👉 This is audit accountability
+
+🔹 is_active
+default=True
+Why needed if we already have ended_at?
+
+Good question.
+
+You are using two states system:
+
+Field	Meaning
+is_active	current logical state
+ended_at	timestamp of ending
+⚖️ Trade-off
+
+This is redundant design, but:
+
+✔ faster filtering
+✔ simpler queries
+❌ risk of inconsistency
+
+🔹 notes
+
+Free text:
+
+“Assigned for breakfast shift”
+“Temporary assignment”
+⚙️ 3. Constraints & Indexing
+🔹 Index 1
+Index(fields=['tenant', 'tenant_user', 'is_active'])
+Why:
+
+Common query:
+
+WHERE tenant_id=? AND tenant_user_id=? AND is_active=true
+
+👉 “What is this user currently responsible for?”
+
+🔹 Index 2
+Index(fields=['tenant', 'item', 'is_active'])
+Why:
+
+Query:
+
+WHERE tenant_id=? AND item_id=? AND is_active=true
+
+👉 “Who is currently responsible for this item?”
+
+🔹 Unique Constraint (VERY IMPORTANT)
+UniqueConstraint(
+    fields=['tenant', 'item', 'tenant_user'],
+    condition=Q(is_active=True)
+)
+Meaning:
+
+A user cannot have multiple active assignments for the same item
+
+Example:
+
+❌ NOT allowed:
+
+Chef A assigned oil twice (active)
+
+✔ allowed:
+
+old assignment ended
+new assignment created
+🧠 4. Validation logic (clean)
+🔹 Active + ended_at conflict
+if self.is_active and self.ended_at:
+    raise ValidationError(...)
+Why:
+
+Active assignment should NOT have end date
+
+🔹 Inactive must have ended_at
+if not self.is_active and not self.ended_at:
+    raise ValidationError(...)
+Why:
+
+You must know WHEN it ended
+
+🔹 Tenant consistency checks
+self.item.tenant_id != self.tenant_id
+self.tenant_user.tenant_id != self.tenant_id
+Purpose:
+
+Prevent cross-tenant data corruption
+
+⚖️ 5. Trade-offs of this design
+👍 Strengths
+1. Strong accountability system
+
+You can answer:
+
+who used what
+who is responsible
+2. Good audit trail foundation
+
+You can build:
+
+usage reports per staff
+responsibility tracking
+3. Supports real restaurant workflow
+shifts
+kitchen roles
+delegation
+4. Efficient querying
+
+Thanks to composite indexes
+
+👎 Weaknesses
+❌ 1. Redundant state fields
+
+You have BOTH:
+
+is_active
+ended_at
+
+Risk:
+👉 they can contradict each other
+
+❌ 2. No automatic state enforcement
+
+Nothing forces:
+
+ended_at when is_active flips
+❌ 3. No history enforcement
+
+You can accidentally overwrite assignments if not careful
+
+❌ 4. Business logic is scattered
+
+Validation is in model instead of service layer
+
+💥 6. When this design fails
+❌ Case 1: inconsistent state bug
+is_active = False
+ended_at = NULL
+
+System becomes logically broken
+
+❌ Case 2: multiple active assignments bug
+
+If constraint is bypassed (bulk insert / raw SQL)
+
+👉 duplicate responsibility confusion
+
+❌ Case 3: scaling to multi-branch restaurants
+
+You may need:
+
+per branch assignment
+per shift assignment
+
+This model becomes too simple
+
+❌ Case 4: no event tracking
+
+You cannot answer:
+
+“how many times was oil reassigned?”
+🧪 7. How this fits your system
+
+Your full workflow:
+
+ITEM → assigned to USER → used → affects STOCK
+
+So:
+
+Assignment layer = responsibility
+Usage layer = consumption
+Stock layer = current state
+🧠 Final mental model
+TENANT
+   ↓
+ITEM
+   ↓
+ITEM ASSIGNMENT  ← responsibility layer
+   ↓
+USAGE           ← consumption layer
+   ↓
+STOCK           ← current state
+🚀 Key insight
+
+This model is not about inventory.
+
+It is about:
+
+“WHO is responsible for inventory usage”
+
+That is what makes your system:
+
+auditable
+controllable
+enterprise-ready
+
+If you want next step, I recommend one of these:
+
+🔥 “Why your system will break without transaction handling (critical)”
+🔥 “How to redesign ItemAssignment into shift-based system (restaurant-grade)”
+🔥 “How to unify Purchase + Usage into event ledger (best architecture upgrade)”
+
+Just tell me — we can go deeper layer by layer.
+
+
+---------------------------------------------------------------------------------------
+class Purchase(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    recorded_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+
+    quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    date = models.DateTimeField()
+
+    supplier = models.CharField(max_length=255, null=True, blank=True)
+    invoice_number = models.CharField(max_length=100, null=True, blank=True)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+	indexes = [
+	    models.Index(fields=['tenant', 'item']),
+	    models.Index(fields=['tenant', 'date']),
+	]
+
+    def clean(self):
+    
+	    if self.quantity <= 0:
+	       raise ValidationError("Quantity must be positive")
+    
+	    if self.item.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+
+	    if self.recorded_by.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+		
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+    	
+    	
+-----------------------------------ANALYZING  
+. Purpose of Purchase
+
+This model answers:
+
+“What did the restaurant buy, when, from whom, and at what cost?”
+
+In your system it does 3 things:
+📥 Increases stock (oil, rice, etc.)
+💰 Tracks expenses
+📊 Provides audit history of procurement
+
+👉 This is your inventory inflow event
+
+🧩 2. Field-by-field breakdown
+🔹 item
+item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+Meaning:
+
+What was purchased
+
+Example:
+
+cooking oil
+flour
+Why PROTECT?
+
+This is important:
+
+You CANNOT delete an item that has purchase history
+
+👍 Why this matters:
+preserves financial history
+prevents broken reports
+🔹 tenant
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+Meaning:
+
+Which restaurant made this purchase
+
+Why duplication exists (important design choice)
+
+Even though item → tenant exists:
+
+You still store tenant here because:
+
+✔ faster queries
+✔ direct filtering
+✔ avoids joins in reporting
+
+⚖️ Trade-off:
+redundancy
+but better performance for analytics
+🔹 recorded_by
+recorded_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+Meaning:
+
+Who logged the purchase
+
+Example:
+
+manager enters invoice
+cashier records delivery
+Why PROTECT?
+
+You cannot delete user records that created financial data.
+
+🔹 quantity
+DecimalField(max_digits=10, decimal_places=2)
+Meaning:
+
+How much was bought
+
+Example:
+
+20.00 liters oil
+50.00 kg rice
+Why DecimalField?
+
+Because:
+
+accuracy matters
+floating point errors are unacceptable in inventory
+🔹 cost
+DecimalField(max_digits=12, decimal_places=2)
+Meaning:
+
+Total cost of purchase
+
+Example:
+
+20L oil = 5000 KES
+Why important:
+
+This drives:
+
+expense tracking
+profit analytics (future feature)
+🔹 date
+DateTimeField()
+Meaning:
+
+When purchase actually happened (not when recorded)
+
+Why separate from created_at?
+Field	Meaning
+date	business event time
+created_at	system record time
+🔹 supplier
+
+Optional:
+
+where goods came from
+vendor tracking
+🔹 invoice_number
+
+Critical for:
+
+accounting
+audits
+supplier reconciliation
+🔹 created_at
+
+System timestamp:
+
+when DB entry was created
+⚙️ 3. Indexing strategy
+🔹 Index 1
+Index(fields=['tenant', 'item'])
+Optimizes:
+
+“All purchases of a specific item in a restaurant”
+
+Example query:
+
+WHERE tenant_id=? AND item_id=?
+🔹 Index 2
+Index(fields=['tenant', 'date'])
+Optimizes:
+
+“All purchases in a time range for a tenant”
+
+Used in:
+
+monthly reports
+expense analytics
+⚖️ Trade-off of indexes
+
+✔ faster analytics
+❌ slower writes
+❌ more storage
+
+But for your system → correct decision
+
+🧠 4. Validation logic (clean)
+🔹 Quantity must be positive
+if self.quantity <= 0:
+    raise ValidationError(...)
+Prevents:
+negative purchases
+corrupted inventory
+🔹 Tenant consistency checks
+self.item.tenant_id != self.tenant_id
+self.recorded_by.tenant_id != self.tenant_id
+This is CRITICAL
+
+It enforces:
+
+No cross-tenant financial contamination
+
+Why this matters
+
+Without this:
+❌ user from Tenant A could log purchase under Tenant B item
+
+👉 catastrophic data integrity failure
+
+⚖️ 5. Trade-offs of this design
+👍 Strengths
+1. Full audit trail
+
+You can answer:
+
+who bought what
+when
+how much it cost
+2. Strong financial foundation
+
+Supports:
+
+expense tracking
+profit analysis (future)
+3. Good reporting performance
+
+Thanks to composite indexes
+
+4. Multi-tenant safe (with validation)
+👎 Weaknesses
+❌ 1. No currency support per transaction
+
+You assume single currency per tenant
+
+❌ 2. No supplier normalization
+
+Supplier is free-text → inconsistent data possible
+
+❌ 3. No linkage to stock update
+
+Stock update must be handled manually or via service layer
+
+❌ 4. No transaction safety guarantee
+
+If purchase + stock update are not atomic → mismatch risk
+
+💥 6. When this design fails
+❌ Case 1: missing stock update logic
+
+If purchase is created but stock not updated:
+
+👉 inventory becomes wrong immediately
+
+❌ Case 2: duplicate invoice entries
+
+No uniqueness constraint on invoice_number
+
+👉 same invoice can be entered multiple times
+
+❌ Case 3: concurrency issues
+
+Two purchases recorded simultaneously:
+
+👉 stock inflation risk if not transactional
+
+❌ Case 4: large-scale analytics
+
+For millions of rows:
+
+indexes slow writes
+queries still OK but heavy
+🧪 7. How this fits your system
+
+Your full flow:
+
+PURCHASE → increases STOCK
+USAGE → decreases STOCK
+ITEM → is the tracked asset
+So Purchase is:
+
+The “INBOUND EVENT” of inventory
+
+🧠 Final mental model
+TENANT
+   ↓
+ITEM
+   ↓
+PURCHASE  ← inflow (money + stock increase)
+   ↓
+STOCK     ← current state
+   ↓
+USAGE     ← outflow
+🚀 Key insight
+
+This model is NOT just “data storage”.
+
+It is your:
+
+📊 financial + inventory ledger entry (inbound side)
+
+If you want next step (high-value), I recommend:
+
+🔥 “Why your system will break without transaction management (VERY IMPORTANT)”
+🔥 “How to redesign Purchase + Usage into a single event ledger system”
+🔥 “How Stock should NOT exist in advanced inventory systems (surprising truth)”
+
+Just tell me where to go next.w
+
+
+
+
+
+---------------------------------------------------------------------------------------
+
+class Usage(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    used_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+
+    quantity_used = models.DecimalField(max_digits=10, decimal_places=2)
+
+    used_at = models.DateTimeField()
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    
+    class Meta:
+	    indexes = [
+		models.Index(fields=['tenant', 'item']),
+		models.Index(fields=['tenant', 'used_at']),
+	    ]
+
+    def clean(self):
+    
+	    if self.quantity_used <= 0:
+		raise ValidationError("Quantity Usage must be positive")
+		       
+	    if self.item.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+
+	    if self.used_by.tenant_id != self.tenant_id:
+		raise ValidationError("Tenant mismatch")
+		
+     def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+
+
+
+-----------------------------------ANALYZING
+
+
+
+1. Purpose of Usage
+
+This model answers:
+
+“What was used, by whom, how much, and when?”
+
+In your restaurant:
+2L oil used for frying
+5kg flour used for baking
+10 plates used (if COUNT unit)
+In system terms:
+Model	Meaning
+Purchase	stock IN
+Usage	stock OUT
+Stock	current state
+
+👉 This is your consumption event log
+
+🧩 2. Field-by-field breakdown
+🔹 item
+item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+Meaning:
+
+What is being consumed
+
+Why PROTECT?
+
+You cannot delete:
+
+items with usage history
+
+✔ preserves audit trail
+✔ prevents broken reports
+
+🔹 tenant
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+Same pattern as everywhere:
+
+👉 multi-tenant isolation + performance
+
+🔹 used_by
+used_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+Meaning:
+
+Who consumed the item
+
+Why important:
+
+This is your accountability layer
+
+You can answer:
+
+which staff uses most oil
+detect misuse or waste
+Why PROTECT?
+
+You don’t want to delete users tied to usage logs.
+
+🔹 quantity_used
+DecimalField(max_digits=10, decimal_places=2)
+Meaning:
+
+How much was consumed
+
+Why Decimal:
+
+Same reason as Purchase:
+✔ accuracy
+✔ no floating errors
+
+🔹 used_at
+DateTimeField()
+Meaning:
+
+When usage actually happened
+
+Important distinction:
+Field	Meaning
+used_at	real-world event
+created_at	system record time
+🔹 created_at
+
+System timestamp for:
+
+debugging
+audit trails
+⚙️ 3. Indexing strategy
+🔹 Index 1
+Index(fields=['tenant', 'item'])
+Optimizes:
+WHERE tenant_id=? AND item_id=?
+
+👉 “Show usage history of this item”
+
+🔹 Index 2
+Index(fields=['tenant', 'used_at'])
+Optimizes:
+WHERE tenant_id=? AND used_at BETWEEN X AND Y
+
+👉 “Daily / weekly usage reports”
+
+⚖️ Trade-off
+
+✔ fast analytics
+❌ slower writes
+
+Again → correct choice for your system
+
+🧠 4. Validation logic
+🔹 Positive quantity
+if self.quantity_used <= 0:
+Prevents:
+negative consumption
+corrupted stock math
+🔹 Tenant checks
+self.item.tenant_id != self.tenant_id
+self.used_by.tenant_id != self.tenant_id
+This is CRITICAL
+
+Prevents:
+❌ cross-tenant usage corruption
+
+⚙️ 5. Save enforcement
+self.full_clean()
+Ensures validation runs on .save()
+⚠️ Still NOT safe for:
+bulk_create
+raw SQL
+⚖️ 6. Trade-offs of this design
+👍 Strengths
+1. Strong audit trail
+
+You can answer:
+
+who used what
+when
+how much
+2. Supports analytics
+
+You can build:
+
+daily consumption reports
+staff usage patterns
+waste detection
+3. Clean separation of concerns
+Purchase = inflow
+Usage = outflow
+4. Multi-tenant safe
+👎 Weaknesses
+❌ 1. No stock validation
+
+BIG problem:
+
+You do NOT check:
+
+if quantity_used > current_stock
+
+👉 system allows negative inventory
+
+❌ 2. No automatic stock deduction
+
+Usage does not update Stock automatically
+
+👉 requires external logic
+
+❌ 3. No linkage to assignment
+
+You don’t enforce:
+
+👉 used_by must be assigned to item
+
+❌ 4. No transaction safety
+
+Usage + Stock update can desync
+
+💥 7. When this design fails
+❌ Case 1: Negative stock bug
+
+User logs:
+
+Stock = 5L
+Usage = 10L
+
+👉 system accepts it
+👉 stock becomes invalid
+
+❌ Case 2: Concurrency issue
+
+Two users:
+
+both read stock = 10
+both use 6
+
+👉 final stock = wrong
+
+❌ Case 3: Missing stock update
+
+If usage recorded but stock not updated:
+
+👉 system becomes inaccurate immediately
+
+❌ Case 4: No permission enforcement
+
+Anyone can use any item (unless enforced elsewhere)
+
+🧪 8. How this fits your system
+
+Your core idea:
+
+track how items are being used
+
+This model is the heart of that goal
+
+Full flow:
+PURCHASE → adds stock
+USAGE → removes stock
+STOCK → current balance
+🧠 Final mental model
+ITEM
+   ↓
+PURCHASE (IN)
+   ↓
+STOCK (STATE)
+   ↓
+USAGE (OUT)
+🚀 Critical insight (VERY IMPORTANT)
+
+Right now your system is:
+
+“log usage” + “manually update stock”
+
+A production-grade system should be:
+
+“usage automatically updates stock inside a transaction”
+
+⚠️ What you're missing (biggest gap so far)
+
+You need a service layer like:
+
+def record_usage(item, user, quantity):
+    with transaction.atomic():
+        stock = get_stock(item)
+
+        if stock.current_quantity < quantity:
+            raise Exception("Not enough stock")
+
+        Usage.objects.create(...)
+        stock.current_quantity -= quantity
+        stock.save()
+🧠 Final takeaway
+
+This model is:
+
+🔥 The engine of your inventory tracking system
+
+Without fixing its weaknesses:
+
+your stock will drift
+your data will lie
+🚀 Next best step
+
+You’re now at the most important junction.
+
+Choose one:
+
+🔥 1. Fix stock consistency (transactions + locking)
+🔥 2. Design service layer (correct architecture)
+🔥 3. Upgrade to event-driven inventory (pro-level design)
+
+Tell me which one — we go deep.
+
+   
+   
+ ---------------------------------------------------------------------------------------
+from django.db import models
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+
+class Shift(models.Model):
+    opened_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)
+    closed_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT, null=True, blank=True)
+
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('open', 'Open'), ('closed', 'Closed')],
+        default='open'
+    )
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    notes = models.TextField(blank=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant'],
+                name='shift_open_per_tenant_idx',
+                condition=models.Q(status='open')
+            ),
+            models.Index(fields=['tenant', 'opened_at'], name='shift_tenant_date_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant'],
+                name='one_open_shift_per_tenant',
+                condition=models.Q(status='open')
+            )
+        ]
+
+    def clean(self):
+        if self.opened_by and self.opened_by.tenant_id != self.tenant_id:
+            raise ValidationError("Opened_by must belong to same tenant")
+
+        if self.closed_by and self.closed_by.tenant_id != self.tenant_id:
+            raise ValidationError("Closed_by must belong to same tenant")
+
+    def close(self, user):
+        if self.status == 'closed':
+            raise Exception("Shift already closed")
+
+        self.status = 'closed'
+        self.closed_by = user
+        self.closed_at = timezone.now()
+        self.save()
+        
+    def save(self, *args, **kwargs):
+    	self.full_clean()
+    	super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.tenant.name} - {self.status}"
+
+  
+   
+   
+   
+-----------------------------------ANALYZING   
+   
+
+1. Purpose of the Model
+What problem does this solve?
+This model represents a work session (shift) in your restaurant.
+Think:
+
+
+A cashier opens a shift
+
+
+Transactions happen during the shift
+
+
+Someone closes it later
+
+
+👉 This is critical for:
+
+
+accountability
+
+
+auditing
+
+
+financial tracking
+
+
+fraud prevention
+
+
+
+🧩 2. Field-by-Field Breakdown
+👤 opened_by / closed_by
+opened_by = models.ForeignKey('tenants.TenantUser', on_delete=models.PROTECT)closed_by = models.ForeignKey(..., null=True, blank=True)
+Why this matters:
+
+
+Tracks who opened/closed the shift
+
+
+Uses TenantUser → correct for multi-tenancy
+
+
+Design choice:
+
+
+PROTECT → prevents deleting users tied to shifts
+
+
+Trade-off:
+
+
+❌ Harder to delete users
+
+
+✅ Strong audit trail (worth it)
+
+
+
+⏱ opened_at, closed_at
+opened_at = models.DateTimeField(auto_now_add=True)closed_at = models.DateTimeField(null=True, blank=True)
+Why:
+
+
+Defines the lifecycle of a shift
+
+
+Important:
+
+
+closed_at nullable → shift can be open
+
+
+
+🔄 status
+status = models.CharField(    choices=[('open', 'Open'), ('closed', 'Closed')],    default='open')
+Why:
+
+
+Fast filtering (WHERE status='open')
+
+
+Avoids relying only on closed_at IS NULL
+
+
+Trade-off:
+
+
+⚠️ Risk of inconsistency:
+
+
+status='closed' but closed_at=None
+
+
+
+
+👉 You partially fix this in close() — good.
+
+🏢 tenant
+tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+Critical for:
+
+
+Multi-tenancy isolation
+
+
+Query scoping
+
+
+
+📝 notes
+Optional metadata.
+
+🔁 updated_at
+Tracks modifications.
+
+⚡ 3. Indexes — Are They Good?
+models.Index(    fields=['tenant'],    condition=models.Q(status='open'))
+🔥 This is excellent design
+👉 This is a partial index
+Used for:
+WHERE tenant = X AND status = 'open'
+Why it's powerful:
+
+
+Only indexes open shifts
+
+
+Smaller index = faster queries
+
+
+
+models.Index(fields=['tenant', 'opened_at'])
+Use case:
+
+
+Shift history
+
+
+Reports
+
+
+Sorting by time
+
+
+
+Verdict on indexing:
+✅ Well thought out
+❌ Missing one small optimization:
+👉 You may want:
+models.Index(fields=['tenant', 'status'])
+(only if you query closed shifts often)
+
+🔐 4. Constraint — VERY IMPORTANT
+UniqueConstraint(    fields=['tenant'],    condition=models.Q(status='open'))
+What this enforces:
+👉 Only ONE open shift per tenant
+This is a 🔥 production-grade rule
+
+Why it's critical:
+Without this:
+
+
+Two cashiers open shifts
+
+
+Transactions split
+
+
+Reports break
+
+
+
+Trade-off:
+
+
+❌ Slight DB overhead
+
+
+✅ Massive data integrity gain
+
+
+
+🧪 5. Validation Logic
+if self.opened_by and self.opened_by.tenant_id != self.tenant_id:
+Why:
+
+
+Prevents cross-tenant data leaks
+
+
+
+This pattern appears everywhere in your system:
+👉 Golden Rule:
+
+Every FK must belong to the same tenant
+
+
+⚠️ Missing validation (important)
+You did NOT enforce:
+if self.status == 'closed' and not self.closed_at:    raise ValidationError(...)
+if self.status == 'open' and self.closed_at:    raise ValidationError(...)
+👉 Add this.
+
+🔧 6. Business Logic (close())
+def close(self, user):
+This is GOOD design:
+
+
+Encapsulates logic
+
+
+Prevents manual misuse
+
+
+
+Problems:
+❌ Problem 1: Weak exception
+raise Exception("Shift already closed")
+👉 Bad practice
+Fix:
+class ShiftAlreadyClosedError(Exception):    pass
+
+❌ Problem 2: No tenant validation
+You forgot:
+if user.tenant_id != self.tenant_id:
+👉 This is a security hole
+
+⚠️ 7. Where This Design Can Fail
+❌ Race condition (VERY IMPORTANT)
+Two requests:
+
+
+User A opens shift
+
+
+User B opens shift at same time
+
+
+👉 DB constraint will throw error
+Solution:
+Handle IntegrityError in service layer
+
+❌ Status drift
+If someone manually edits:
+
+
+status
+
+
+closed_at
+
+
+👉 data becomes inconsistent
+Solution:
+
+
+Stronger validation (as above)
+
+
+Possibly remove status and derive it
+
+
+
+❌ No "re-open shift" logic
+Once closed:
+
+
+No undo
+
+
+Maybe intentional, but think about it.
+
+⚖️ 8. Trade-offs Summary
+Design ChoiceBenefitCoststatus fieldFast queriesRisk of inconsistencypartial indexHigh performanceDB-specificunique open shiftData integrityconcurrency errorsPROTECT FKsaudit safetyharder deletesmodel-level validationsafetyextra queries
+
+🧠 9. Is It Well Designed?
+✅ YES — this is strong
+You have:
+
+
+Multi-tenant safety
+
+
+Constraints at DB level
+
+
+Smart indexing
+
+
+Business logic in model
+
+
+
+🔥 10. What I Would Improve
+1. Add consistency validation
+if self.status == 'closed' and not self.closed_at:    raise ValidationError("Closed shift must have closed_at")if self.status == 'open' and self.closed_at:    raise ValidationError("Open shift cannot have closed_at")
+
+2. Replace Exception
+class ShiftAlreadyClosedError(Exception):    pass
+
+3. Validate tenant in close()
+if user.tenant_id != self.tenant_id:    raise ValidationError("Tenant mismatch")
+
+4. Consider removing status
+Alternative:
+@propertydef status(self):    return "closed" if self.closed_at else "open"
+👉 Removes inconsistency risk
+
+🧠 Final Insight
+This model is not just CRUD.
+It enforces:
+
+
+business rules
+
+
+security boundaries
+
+
+data correctness at DB level
+
+
+That’s exactly what a real system should do.
+
+If you want next step, we can:
+👉 Trace a full workflow (open shift → purchase → usage → close shift)
+👉 Or identify where bugs WILL happen in production before they happen
+
+ ---------------------------------------------------------------------------------------
+
+
+🧠 1. What This Module Is Trying to Do
+Your notifications/ module is responsible for:
+
+
+Sending alerts (email, WhatsApp, etc.)
+
+
+Formatting messages
+
+
+Running async jobs (Celery)
+
+
+👉 In your system, this is critical for:
+
+
+“Oil is almost finished” alerts
+
+
+Purchase confirmations
+
+
+Shift alerts
+
+
+System notifications
+
+
+
+🧩 2. Folder-by-Folder Breakdown
+📁 tasks.py (Celery layer)
+Purpose:
+
+
+Runs background jobs
+
+
+Prevents blocking API requests
+
+
+Example:
+@shared_taskdef send_low_stock_alert(item_id):
+Why this matters:
+
+
+Notifications are I/O heavy
+
+
+You don’t want:
+send_email()  # blocking request
+
+
+
+✅ Pros:
+
+
+Scalable
+
+
+Fault-tolerant (retries)
+
+
+Async
+
+
+❌ Cons:
+
+
+Debugging becomes harder
+
+
+Requires Redis/RabbitMQ
+
+
+Can fail silently if not monitored
+
+
+
+📁 services/
+This is your business logic layer
+
+📧 email_service.py
+Handles:
+
+
+SMTP / provider (SendGrid, etc.)
+
+
+Email sending logic
+
+
+
+💬 whatsapp_service.py
+Handles:
+
+
+WhatsApp API (Twilio, Meta API)
+
+
+
+✅ Why this is GOOD design:
+You separated:
+
+
+transport logic (email vs WhatsApp)
+
+
+from business logic
+
+
+👉 That’s clean architecture
+
+❌ Problem (important):
+Right now:
+email_service.pywhatsapp_service.py
+👉 This will NOT scale well
+Because:
+
+
+You’ll duplicate logic (formatting, retries, logging)
+
+
+
+✅ Better approach:
+Create a unified interface
+class NotificationService:    def send(self, message, recipient):        raise NotImplementedError
+Then:
+class EmailService(NotificationService):class WhatsAppService(NotificationService):
+👉 Now you can plug channels dynamically
+
+📁 utils/formatters.py
+Purpose:
+
+
+Build messages
+
+
+Example:
+def format_low_stock(item):    return f"{item.name} is running low"
+
+✅ Pros:
+
+
+Keeps services clean
+
+
+Reusable
+
+
+
+❌ Hidden problem:
+Formatting is business logic, not utility.
+👉 “utils” is usually a code smell.
+
+✅ Better structure:
+notifications/├── services/│   ├── formatter_service.py
+or
+notifications/├── domain/│   ├── formatters.py
+
+📁 apps.py
+Standard Django app config.
+
+⚠️ 3. What’s Missing (Important)
+This structure is good — but incomplete for a real system.
+
+❌ Missing 1: Notification Model
+You have NO persistence.
+👉 Problem:
+
+
+No history
+
+
+No retries tracking
+
+
+No audit
+
+
+
+✅ You NEED:
+class Notification(models.Model):    tenant = models.ForeignKey(...)    user = models.ForeignKey(...)        type = models.CharField(...)  # email, whatsapp    message = models.TextField()    status = models.CharField(...)  # pending, sent, failed    created_at = models.DateTimeField(auto_now_add=True)    sent_at = models.DateTimeField(null=True)
+
+❌ Missing 2: Notification Trigger Layer
+Right now, WHO calls notifications?
+Example:
+
+
+Low stock → trigger alert
+
+
+👉 This logic should NOT be inside:
+
+
+models ❌
+
+
+views ❌
+
+
+
+✅ Add:
+notifications/├── handlers/│   ├── stock_handlers.py
+Example:
+def handle_low_stock(item):    send_notification.delay(...)
+
+❌ Missing 3: Channel Strategy
+Right now:
+
+
+Email
+
+
+WhatsApp
+
+
+But what if:
+
+
+SMS
+
+
+Push notifications
+
+
+In-app alerts
+
+
+👉 You need a strategy pattern
+
+❌ Missing 4: User Preferences
+What if:
+
+
+User wants only WhatsApp
+
+
+Not email
+
+
+👉 You need:
+class NotificationPreference(models.Model):
+
+❌ Missing 5: Retry & Failure Handling
+Celery fails sometimes.
+👉 You need:
+
+
+retry policies
+
+
+dead-letter handling
+
+
+
+⚖️ 4. Trade-offs of Your Current Design
+DecisionBenefitProblemSeparate servicesClean separationduplication riskCelery tasksasync scalabilitycomplexityutils formattersimplebad abstractionno DB storagesimpleno audit / reliability
+
+💥 5. Where This Design Will Fail
+❌ Case 1: You need history
+
+“Did we notify the owner?”
+
+👉 You can’t answer
+
+❌ Case 2: Message retry
+
+WhatsApp API fails
+
+👉 Message is lost
+
+❌ Case 3: Multiple channels
+
+Send BOTH email + WhatsApp
+
+👉 Logic becomes messy
+
+❌ Case 4: Tenant isolation
+
+Notifications must be per tenant
+
+👉 No enforcement yet
+
+🧠 6. What a Production-Ready Version Looks Like
+notifications/├── models/│   ├── notification.py│   ├── preference.py│├── services/│   ├── base.py│   ├── email.py│   ├── whatsapp.py│├── handlers/│   ├── stock.py│   ├── purchase.py│├── tasks.py├── selectors.py
+
+🔥 7. Key Insight
+Right now your system is:
+
+“Send a message”
+
+But production systems are:
+
+“Manage communication lifecycle”
+
+That includes:
+
+
+creation
+
+
+delivery
+
+
+retry
+
+
+logging
+
+
+analytics
+
+
+
+✅ Final Verdict
+Your current structure:
+✔ Good foundation
+✔ Clean separation
+❌ Missing critical layers
+
+🚀 If You Want Next Step
+We can:
+1️⃣ Design the Notification model (properly multi-tenant)
+2️⃣ Build a pluggable notification engine
+3️⃣ Connect it to your Stock model (low inventory alert)
+Just tell me:
+👉 “Let’s implement notifications properly”

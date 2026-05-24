@@ -1,0 +1,4242 @@
+STEPS MAKING RESTAURANT INVENTORY SYSTEM 
+
+cookiecutter https://github.com/cookiecutter/cookiecutter-django
+# Answer the questions (project name, domain, etc.)
+
+# 2. Navigate to project and sync dependencies
+cd your-project-name
+uv venv
+source .venv/bin/activate
+uv sync
+
+# 3. Install additional packages
+uv add cloudinary django-cloudinary-storage
+
+# 4. Build the Docker images
+docker compose -f docker-compose.local.yml build
+
+# 5. Start the containers (PostgreSQL, Redis, etc.)
+docker compose -f docker-compose.local.yml up -d
+# Wait 10-15 seconds for databases to be ready
+
+# 6. Create and apply migrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py makemigrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py migrate
+
+# 7. Create superuser (BEFORE configuring external services)
+docker compose -f docker-compose.local.yml run --rm django python manage.py createsuperuser
+
+# 8. Stop containers
+docker compose -f docker-compose.local.yml down
+
+# 9. Update local.yaml for  Postgres (Change Port )
+postgres:
+    build:
+      context: .
+      dockerfile: ./compose/production/postgres/Dockerfile
+    image: restaurant_inventory_system_production_postgres
+    container_name: restaurant_inventory_system_local_postgres
+    ports:
+    - "5433:5432"
+    volumes:
+      - restaurant_inventory_system_local_postgres_data:/var/lib/postgresql/18/docker
+      - restaurant_inventory_system_local_postgres_data_backups:/backups
+    env_file:
+      - ./.envs/.local/.postgres
+
+docker compose -f docker-compose.local.yml up -d
+
+# 10. In pgadin 4 register
+localhost
+5433
+postgres
+debug
+debug
+
+# 11 Adding Apps
+From your project root: mkdir apps
+
+docker compose -f docker-compose.local.yml run --rm django \
+python manage.py startapp accounts apps/accounts
+
+VERY IMPORTANT FIX
+Open: apps/accounts/apps.py
+Change:
+name = "accounts"
+TO:
+name = "apps.accounts"
+
+# 12 Register in settings
+Open: config/settings/base.py
+Find:LOCAL_APPS = []
+Update:
+LOCAL_APPS = [
+    "apps.accounts",
+]
+Run migrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py makemigrations
+docker compose -f docker-compose.local.yml run --rm django python manage.py migrate
+
+
+
+
+apps/tenants
+apps/accounts
+apps/inventory
+apps/shifts
+apps/purchases
+apps/usage
+apps/notifications
+
+-------------------------------------------------------------- tenants
+
+tenants/
+├── models.py
+├── services/
+│   ├── tenant_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── admin.py
+
+
+apps/tenants
+
+Tenant
+- name
+- email
+- phone_number
+- country_code
+- country
+- physical_address
+- postal_address
+- postal_code
+- currency
+- logo_light
+- logo_dark
+- timezone
+- owner
+- is_active
+- created_at
+
+
+ --------------------Original 
+
+# apps/tenants/models.py
+from django.db import models
+from django.contrib.postgres.indexes import HashIndex, BTreeIndex
+
+class Tenant(models.Model):
+    name = models.CharField(max_length=255, db_index=True)
+    email = models.EmailField(unique=True, db_index=True)
+    phone_number = models.CharField(max_length=20)
+    country_code = models.CharField(max_length=5)
+    country = models.CharField(max_length=100)
+    physical_address = models.TextField()
+    postal_address = models.TextField()
+    postal_code = models.CharField(max_length=20)
+    currency = models.CharField(max_length=3, default='USD')
+    logo_light = models.URLField(blank=True)
+    logo_dark = models.URLField(blank=True)
+    timezone = models.CharField(max_length=50, default='UTC')
+    owner = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        indexes = [
+            # For active tenant lookups (most common query)
+            models.Index(fields=['is_active', 'created_at'], name='tenant_active_created_idx'),
+            # For tenant search by name
+            BTreeIndex(fields=['name'], name='tenant_name_btree_idx'),
+            # For owner-based queries
+            models.Index(fields=['owner'], name='tenant_owner_idx'),
+        ]
+        # For multi-tenant isolation
+        constraints = [
+            models.UniqueConstraint(
+                fields=['name', 'owner'],
+                name='unique_tenant_name_per_owner'
+            )
+        ]
+
+ --------------------gpt 
+ 
+ from django.db import models
+from django.conf import settings
+
+
+class Tenant(models.Model):
+    name = models.CharField(max_length=255, db_index=True)
+
+    email = models.EmailField(unique=True)
+
+    phone_number = models.CharField(max_length=20)
+    country_code = models.CharField(max_length=5)
+
+    country = models.CharField(max_length=100)
+
+    physical_address = models.TextField()
+    postal_address = models.TextField()
+    postal_code = models.CharField(max_length=20)
+
+    currency = models.CharField(
+        max_length=3,
+        choices=[
+            ("KES", "Kenyan Shilling"),
+            ("USD", "US Dollar"),
+        ],
+        default="KES"
+    )
+
+    logo_light = models.URLField(blank=True)
+    logo_dark = models.URLField(blank=True)
+
+    timezone = models.CharField(
+        max_length=50,
+        default="Africa/Nairobi"
+    )
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="tenants"
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['owner']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['name', 'owner'],
+                name='unique_tenant_name_per_owner'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+        
+ ---------------------Tenant User
+ class TenantUser(models.Model):
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active', 'Active'), ('inactive', 'Inactive')],
+        default='active'
+    )
+
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'tenant'],
+                name='unique_user_tenant'
+            )
+        ]
+        
+        
+        
+        
+ --------------------Reasons
+ Why I removed db_index=True from email -> Fact (not opinion) In PostgreSQL, UNIQUE automatically creates an index
+ 
+ 2. Explicit BTreeIndex on name
+BTreeIndex(fields=['name'])
+Fact
+Django already does:
+
+name = CharField(db_index=True)
+
+→ creates a B-Tree index by default
+
+
+Why I kept ONLY this
+models.Index(fields=['owner'])
+Because THIS is guaranteed query
+SELECT * FROM tenants WHERE owner_id = ?
+
+👉 You WILL do this:
+
+dashboard
+authentication
+linking user → tenant
+So:
+High usage → index justified
+
+        
+ --------------------Understanding
+
+from django.db import models
+from django.contrib.postgres.indexes import HashIndex, BTreeIndex
+
+
+from django.db import models:
+
+Django's ORM (Object-Relational Mapping) module
+
+Contains all field types, index types, and model base class
+
+Acts as a bridge between Python objects and PostgreSQL database tables
+
+Why: Instead of writing raw SQL CREATE TABLE tenants (...), we write Python code that Django translates to SQL
+
+from django.contrib.postgres.indexes import HashIndex, BTreeIndex:
+
+PostgreSQL-specific index types
+
+HashIndex: Optimized for equality comparisons (WHERE name = 'something')
+
+BTreeIndex: Optimized for range queries and sorting (WHERE name LIKE 'A%')
+
+Why: Standard indexes are B-Tree by default; these give us explicit control and access to PostgreSQL-specific features
+Equality comparison = Exact match, like finding a word in dictionary
+
+Range query = Finding everything in a range, like reading a chapter in a book
+
+Pattern matching (LIKE 'A%') = Finding everything starting with a pattern, like all words in dictionary starting with 'A'
+
+HashIndex = Fastest for exact matches, useless for ranges
+
+BTreeIndex = Handles everything, slightly slower for exact matches but much more versatile
+
+We chose BTreeIndex for name because our app needs search, sorting, and range filtering
+   
+ --------------------
+ The Class Definition - The Blueprint
+python
+class Tenant(models.Model):
+Let's break this down piece by piece:
+
+class: Python keyword that defines a new class (blueprint for creating objects)
+
+Tenant: The name of our class. By convention, Django model names are singular (Tenant, not Tenants) and PascalCase
+
+(models.Model): Inheritance - our Tenant class inherits from Django's Model class
+
+This gives Tenant all the database interaction methods: .save(), .delete(), .objects.all(), etc.
+
+Without this inheritance, it would just be a regular Python class with no database connection
+
+Think of it as: "Tenant IS A Model" - it has all the capabilities of a database model
+
+What problem does this solve?
+Without inheritance, we'd have to write raw SQL for every operation:
+
+python
+# Without Django ORM (terrible approach)
+cursor.execute("INSERT INTO tenants (name, email) VALUES (%s, %s)", [name, email])
+
+# With Django ORM (what we get)
+tenant = Tenant(name="My Restaurant", email="owner@rest.com")
+tenant.save()
+ 
+  --------------------
+   Field Types and Their Properties
+CharField
+python
+name = models.CharField(max_length=255, db_index=True)
+Why name is stored this way:
+
+models.CharField: Stores text data (VARCHAR in PostgreSQL)
+
+max_length=255:
+
+Why 255? Historical MySQL optimization (VARCHAR(255) fits in 1 byte length prefix)
+
+PostgreSQL doesn't have this limit, but 255 is sufficient for names
+
+Prevents unlimited text storage which could be abused
+
+In PostgreSQL, this becomes VARCHAR(255) which still allows variable-length strings up to 255 characters
+
+db_index=True:
+
+Creates a B-Tree index on this column in PostgreSQL
+
+Why? Every search form will likely search by restaurant name
+
+Without index: Database scans ALL rows (Table Scan) → O(n) complexity
+
+With index: Database uses index tree → O(log n) complexity
+
+Example query that benefits: SELECT * FROM tenants WHERE name = 'My Restaurant'
+
+
+  --------------------
+  
+  What is Big O Notation?
+Big O notation describes how fast an algorithm's runtime grows as the input size grows. It's NOT about exact time (seconds), but about growth rate.
+
+Think of it as: "If I double the amount of data, how much longer will it take?"
+
+O(n) - Linear Complexity
+The Concept
+O(n) means: "As input grows, time grows proportionally"
+
+If 10 items take 10 seconds → 20 items take 20 seconds → 100 items take 100 seconds
+
+Graph: A straight diagonal line ↗️
+
+Rule: Double the data = Double the time
+
+O(log n) - Logarithmic Complexity
+The Concept
+O(log n) means: "As input grows, time grows very slowly"
+
+If 10 items take 4 steps → 100 items take 7 steps → 1,000,000 items take 20 steps
+
+Graph: Rises fast at first, then nearly flat 📈 (but horizontal after a point)
+
+Rule: Double the data = Add ONE more step (approx)
+
+What is a Logarithm?
+Logarithm answers: "How many times do I need to divide by 2 to get to 1?"
+
+  --------------------
+  
+  What is a Constructor?
+A constructor is a special method that automatically runs when you create a new object from a class. Its main job is to set up the initial state of the object.
+
+Think of it like a factory machine that:
+
+Takes raw materials (parameters)
+
+Builds the product (object)
+
+Configures it properly (initializes attributes)
+
+The Building Analogy
+text
+CLASS = Blueprint of a house
+OBJECT = Actual house built from blueprint
+CONSTRUCTOR = The construction crew that builds the house
+
+Blueprint (Class):
+┌─────────────────────┐
+│ House               │
+│ - walls: int        │
+│ - color: string     │
+│ - floors: int       │
+│                     │
+│ + __init__(): 🏗️    │ ← Constructor
+└─────────────────────┘
+
+Building Process:
+1. You say: "Build me a house with 4 walls, red color, 2 floors"
+2. Constructor runs: Sets walls=4, color="red", floors=2
+3. You get: A finished house object 🏠
+
+ --------------------
+ 
+ The parentheses () explained:
+
+python
+models.CharField(max_length=255, db_index=True)
+#               ↑                                     ↑
+#               Open parenthesis                     Close parenthesis
+We're calling the CharField class constructor
+
+max_length=255 and db_index=True are keyword arguments passed to the constructor
+
+This creates an instance of CharField with these specific configurations
+
+ --------------------
+ 
+ What is a Constraint?
+A constraint is a RULE enforced by the database that data MUST follow. It's like a bouncer at a club – it checks every piece of data trying to enter and says "Yes, you follow the rules" or "No, you can't come in."
+
+ --------------------
+ EmailField
+python
+email = models.EmailField(unique=True, db_index=True)
+Why EmailField instead of CharField:
+
+models.EmailField: CharField subclass with email validation
+
+Django automatically validates email format: something@domain.com
+
+In PostgreSQL, it's still stored as VARCHAR(254) (max email length per RFC 5321)
+
+Provides built-in validators that run at model level AND form level
+
+unique=True:
+
+Creates a UNIQUE constraint in PostgreSQL: CONSTRAINT unique_email UNIQUE (email)
+
+Prevents duplicate emails at DATABASE level (not just application level)
+
+Automatically creates an index (unique constraints require indexing in PostgreSQL)
+
+Why this matters: Even if your Python code has a bug, the database prevents duplicates
+
+db_index=True: Explicitly stating we want an index (though unique=True already creates one)
+
+Being explicit helps other developers understand intent
+
+Documents that this field is used for lookups
+
+--------------------
+
+TextField
+python
+physical_address = models.TextField()
+postal_address = models.TextField()
+Why TextField instead of CharField:
+
+models.TextField():
+
+In PostgreSQL, becomes TEXT type (unlimited length, or up to 1GB)
+
+vs CharField which becomes VARCHAR(n) with length limit
+
+Addresses can be very long (especially international addresses)
+
+No max_length needed because we don't want to restrict address length
+
+The empty () explained:
+
+We're calling TextField constructor with default values
+
+TextField doesn't require a max_length parameter (unlike CharField)
+
+blank=True or null=True can be added inside the parentheses if needed
+
+models.TextField(blank=True) would allow empty strings
+
+--------------------
+URLField
+python
+logo_light = models.URLField(blank=True)
+logo_dark = models.URLField(blank=True)
+Why URLField:
+
+models.URLField(): CharField subclass with URL validation
+
+Validates that the value looks like a valid URL (has scheme, domain, etc.)
+
+Default max_length=200
+
+In PostgreSQL, becomes VARCHAR(200)
+
+blank=True:
+
+Allows the field to be empty in forms and validation
+
+Different from null=True (which allows NULL in database)
+
+Why not null=True? Django convention: use empty string for text fields instead of NULL
+
+This means: "It's okay if the restaurant doesn't have a logo yet"
+
+--------------------
+
+ForeignKey
+python
+owner = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+This is the most complex field - let's break it down:
+
+models.ForeignKey():
+
+Creates a relationship: Tenant belongs to User (the owner)
+
+In PostgreSQL, creates a column owner_id (INTEGER) with a foreign key constraint
+
+Django automatically creates owner_id field and gives you owner as a property
+
+'accounts.User' (string reference):
+
+References the User model in the accounts app
+
+Why string instead of direct import? To avoid circular imports
+
+Django resolves this lazily: only looks up the model when needed
+
+Format: 'app_name.ModelName'
+
+on_delete=models.PROTECT:
+
+What happens when someone tries to delete the owner User
+
+Available options:
+
+CASCADE: Delete the tenant too (dangerous!)
+
+PROTECT: Prevent deletion, raise ProtectedError
+
+SET_NULL: Set owner to NULL (requires null=True)
+
+SET_DEFAULT: Set to default value
+
+DO_NOTHING: Do nothing (database will raise error if constraint exists)
+
+Why PROTECT?
+
+A tenant/restaurant shouldn't be deleted just because we delete a user
+
+Protects business data
+
+Forces explicit handling: must reassign owner before deleting user
+
+
+--------------------
+
+BooleanField
+python
+is_active = models.BooleanField(default=True, db_index=True)
+models.BooleanField():
+
+Stores True/False
+
+In PostgreSQL: becomes BOOLEAN type (stores as 't'/'f')
+
+Efficient storage: only 1 byte
+
+default=True:
+
+New tenants are active by default
+
+Means you don't have to specify this when creating a tenant
+
+db_index=True:
+
+Why index a boolean? For queries like WHERE is_active = TRUE
+
+Without index: still scans all rows
+
+With partial index (seen later): extremely efficient for active tenant queries
+
+Most queries will filter by active tenants
+
+--------------------
+
+DateTimeField
+python
+created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+models.DateTimeField():
+
+Stores date AND time
+
+In PostgreSQL: becomes TIMESTAMP WITH TIME ZONE
+
+auto_now_add=True:
+
+Automatically sets the field to current timestamp when object is FIRST created
+
+Only on creation, never on update
+
+vs auto_now=True which updates on every save
+
+Why? Audit trail - we always know when a restaurant joined
+
+db_index=True:
+
+Sorting by creation date is common: "Show newest restaurants first"
+
+Range queries: WHERE created_at > '2024-01-01'
+
+--------------------
+
+ The Meta Class - Configuration for the Model
+python
+class Meta:
+What is Meta class?
+
+Django's convention for model-level configuration
+
+Not a database field - it's metadata ABOUT the model
+
+Options here affect how the model behaves, queries, and database schema
+
+Think of it as the model's "settings panel"
+
+indexes = [] - The List Structure
+python
+indexes = [
+    # index 1,
+    # index 2,
+    # index 3,
+]
+What are the square brackets []?
+
+This is a Python LIST (array in other languages)
+
+Contains index objects that Django will create in the database
+
+Why a list? You can have multiple indexes, and order doesn't matter
+
+Django processes this list during migrations to create corresponding PostgreSQL indexes
+
+Index 1: Composite Index for Active Tenant Lookups
+python
+models.Index(fields=['is_active', 'created_at'], name='tenant_active_created_idx'),
+Let's decode this completely:
+
+models.Index():
+
+Django's generic index class
+
+Creates a B-Tree index by default in PostgreSQL
+
+More flexible than db_index=True because it can include multiple columns
+
+fields=['is_active', 'created_at']:
+
+Creates a COMPOSITE INDEX covering two columns
+
+Think of it like a phone book: first sorted by is_active, then by created_at
+
+PostgreSQL stores this as a single B-Tree structure with compound keys
+
+Why these specific fields together?
+
+Most common query: "Show all active tenants, ordered by newest first"
+
+SQL this optimizes:
+
+sql
+SELECT * FROM tenants 
+WHERE is_active = true 
+ORDER BY created_at DESC;
+
+-- With this index, PostgreSQL can:
+-- 1. Jump to 'is_active = true' section (first column)
+-- 2. Read 'created_at' in order (second column)
+-- 3. No sorting needed! Data is pre-sorted in index
+The order matters! is_active first because it's in WHERE clause
+
+PostgreSQL uses "leftmost prefix" rule:
+
+Index can be used for queries on: is_active alone, or is_active + created_at
+
+Index CANNOT be used for: created_at alone
+
+This is because B-Tree structure starts with first column
+
+name='tenant_active_created_idx':
+
+Custom name for the index in PostgreSQL
+
+Without this, Django auto-generates a name (harder to identify)
+
+Convention: {table}_{column1}_{column2}_idx
+
+Used in raw SQL: DROP INDEX tenant_active_created_idx
+
+When analyzing query performance, you see this name in EXPLAIN ANALYZE
+
+Index 2: BTreeIndex for Name Searches
+python
+BTreeIndex(fields=['name'], name='tenant_name_btree_idx'),
+BTreeIndex() vs regular Index():
+
+Regular Index() creates B-Tree by default in PostgreSQL
+
+BTreeIndex() is PostgreSQL-specific and gives you MORE options
+
+Why explicitly use BTreeIndex?
+
+Can specify fillfactor: BTreeIndex(fields=['name'], fillfactor=70)
+
+How full each index page is (70% means 30% free space)
+
+More free space = faster inserts but uses more disk
+
+Can use INCLUDE columns: BTreeIndex(fields=['name'], include=['email'])
+
+Stores email in index without affecting sort order
+
+PostgreSQL 11+ feature for index-only scans
+
+Explicit documentation: Shows intent to use B-Tree structure
+
+What queries does this optimize?
+
+sql
+-- Exact match
+SELECT * FROM tenants WHERE name = 'My Restaurant';
+
+-- Prefix search (LIKE 'ABC%' with anchored pattern)
+SELECT * FROM tenants WHERE name LIKE 'My%';
+
+-- Range queries
+SELECT * FROM tenants WHERE name >= 'A' AND name < 'B';
+
+-- ORDER BY
+SELECT * FROM tenants ORDER BY name;
+B-Tree internal structure for string columns:
+
+Organizes strings in alphabetical order
+
+Each node contains multiple keys
+
+Tree is balanced (same depth everywhere)
+
+Search is O(log n) - for 1 million rows, ~20 hops to find data
+
+Index 3: Owner Lookups
+python
+models.Index(fields=['owner'], name='tenant_owner_idx'),
+Purpose:
+
+Every tenant belongs to an owner
+
+Common query: "Show me all restaurants owned by user X"
+
+Used in admin panels and dashboard views
+
+What queries does this optimize?
+
+sql
+-- Get all tenants for a specific owner
+SELECT * FROM tenants WHERE owner_id = 42;
+
+-- Join queries
+SELECT u.name, t.name 
+FROM users u 
+JOIN tenants t ON t.owner_id = u.id 
+WHERE u.id = 42;
+Why single-column index?
+
+Foreign key columns should ALWAYS be indexed
+
+Referential integrity checks use this index when deleting parent records
+
+JOIN operations use this index for nested loop joins
+
+
+--------------------
+
+Constraints - Database-Level Rules
+python
+constraints = [
+    models.UniqueConstraint(
+        fields=['name', 'owner'],
+        name='unique_tenant_name_per_owner'
+    )
+]
+What is constraints = []?
+
+Also a Python list like indexes
+
+Contains database-level constraint objects
+
+Different from indexes: constraints ENFORCE rules, indexes OPTIMIZE access
+
+Available since Django 2.2
+
+Deep Dive: UniqueConstraint
+python
+models.UniqueConstraint(
+    fields=['name', 'owner'],
+    name='unique_tenant_name_per_owner'
+)
+What this creates in PostgreSQL:
+
+sql
+ALTER TABLE tenants 
+ADD CONSTRAINT unique_tenant_name_per_owner 
+UNIQUE (name, owner_id);
+
+-- Also automatically creates a unique index:
+CREATE UNIQUE INDEX unique_tenant_name_per_owner 
+ON tenants (name, owner_id);
+Why this constraint?
+
+Business Logic Enforcement:
+
+One owner can't have two restaurants with the SAME name
+
+Example: Owner John CAN have "John's Pizza" and "John's Burgers"
+
+Owner John CAN'T have two "John's Pizza" restaurants
+
+DIFFERENT owners CAN both have "John's Pizza" (they're different businesses)
+
+Database-Level Protection:
+
+Even if your application code has bugs
+
+Even if someone runs raw SQL directly
+
+The database itself prevents duplicate (name, owner) pairs
+
+Returns error: duplicate key value violates unique constraint
+
+Prevents Race Conditions:
+
+python
+# Without constraint - race condition possible:
+# Thread 1: Checks if "My Restaurant" exists → No
+# Thread 2: Checks if "My Restaurant" exists → No (hasn't seen Thread 1's insert yet)
+# Thread 1: Inserts "My Restaurant" → OK
+# Thread 2: Inserts "My Restaurant" → OK (DUPLICATE! Bug!)
+
+# With constraint - handled at database level:
+# Thread 1: Inserts "My Restaurant" → OK
+# Thread 2: Inserts "My Restaurant" → ERROR (Constraint violation)
+Database constraints are ATOMIC - they prevent this race condition entirely.
+
+Why compound unique instead of just name unique?
+
+If name alone was unique, only ONE restaurant globally could be named "Joe's Pizza"
+
+That's unrealistic - many different owners have "Joe's Pizza"
+
+We want uniqueness WITHIN the owner's scope
+
+The automatic index:
+
+Unique constraints automatically create a unique index
+
+This index serves double duty:
+
+Enforces uniqueness (constraint duty)
+Speeds up lookups on (name, owner_id) (index duty)
+PostgreSQL uses this index for: WHERE name = 'X' AND owner_id = Y
+
+
+--------------------
+
+Summary: The Strategy Behind This Model
+Component	Strategy/Problem Solved
+db_index=True on critical fields	Makes searches O(log n) instead of O(n)
+unique=True on email	Prevents duplicate registrations at database level
+on_delete=models.PROTECT	Prevents accidental cascade deletes of business data
+Composite index (is_active, created_at)	Optimizes the most common dashboard query
+BTreeIndex for name	Enables fast LIKE searches and alphabetical sorting
+Owner index	Speeds up "my restaurants" queries
+UniqueConstraint (name, owner)	Prevents owner from creating duplicate restaurant names
+TextField for addresses	No arbitrary length limits for international addresses
+URLField for logos	Built-in URL validation
+auto_now_add	Automatic audit trail for creation dates
+Each decision addresses a specific performance, integrity, or business logic requirement that would be problematic if handled differently. The combination of proper indexing, constraints, and field types creates a robust foundation that maintains data integrity even under concurrent access and scales efficiently as data grows.
+
+-------------------------------------------------------------- accounts
+
+accounts/
+├── models/
+│   ├── user.py
+│   ├── role.py
+│   ├── permission.py
+│   ├── user_role.py
+│   ├── role_permission.py
+│
+├── services/
+│   ├── user_service.py
+│   ├── role_service.py
+│
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+│
+├── utils/
+│   ├── auth.py
+├── admin.py
+
+
+
+User
+- username
+- email
+- password
+- first_name
+- last_name
+- avatar
+- phone_number
+- address
+- tenant
+- status
+- can_login
+- is_system
+- is_email_verified
+- google_id
+- created_at
+
+Role
+- name
+- tenant
+- created_by
+
+Permission
+- code
+- name
+
+RolePermission
+- role
+- permission
+
+
+UserRole
+- user
+- role
+
+--------------------Original
+
+# apps/accounts/models/user.py
+class User(models.Model):
+    username = models.CharField(max_length=150, unique=True, db_index=True)
+    email = models.EmailField(unique=True, db_index=True)
+    password = models.CharField(max_length=128)
+    first_name = models.CharField(max_length=150)
+    last_name = models.CharField(max_length=150)
+    avatar = models.URLField(blank=True)
+    phone_number = models.CharField(max_length=20, db_index=True)
+    address = models.TextField(blank=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    status = models.CharField(
+        max_length=20,
+        choices=[('active', 'Active'), ('inactive', 'Inactive'), ('suspended', 'Suspended')],
+        default='active',
+        db_index=True
+    )
+    can_login = models.BooleanField(default=True, db_index=True)
+    is_system = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
+    google_id = models.CharField(max_length=255, unique=True, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            # Composite index for tenant-based user queries
+            models.Index(
+                fields=['tenant', 'status', 'can_login'],
+                name='user_tenant_status_login_idx'
+            ),
+            # For authentication lookups
+            models.Index(
+                fields=['email', 'tenant'],
+                name='user_email_tenant_idx'
+            ),
+            # For Google OAuth
+            models.Index(fields=['google_id'], name='user_google_idx'),
+            # For phone verification
+            models.Index(fields=['phone_number', 'tenant'], name='user_phone_tenant_idx'),
+        ]
+        
+--------------------GPT
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+
+
+class User(AbstractUser):
+    email = models.EmailField(unique=True)
+
+    avatar = models.URLField(blank=True)
+
+    phone_number = models.CharField(max_length=20)
+    address = models.TextField(blank=True)
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE,
+        related_name='users',
+        null=True,
+        blank=True
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=[
+            ('active', 'Active'),
+            ('inactive', 'Inactive'),
+            ('suspended', 'Suspended')
+        ],
+        default='active'
+    )
+
+    can_login = models.BooleanField(default=True)
+
+    is_system = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
+
+    google_id = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant']),
+        ]
+
+    def __str__(self):
+        return self.username
+
+    def delete(self, *args, **kwargs):
+        if self.is_system:
+            raise Exception("System user cannot be deleted")
+        super().delete(*args, **kwargs)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            old = User.objects.filter(pk=self.pk).first()
+            if old and old.is_system:
+                raise Exception("System user cannot be modified")
+        super().save(*args, **kwargs)
+        
+--------------------      
+ 
+ 
+--------------------Original 
+# apps/accounts/models/role.py
+class Role(models.Model):
+    name = models.CharField(max_length=100, db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'name'], name='role_tenant_name_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name'],
+                name='unique_role_name_per_tenant'
+            )
+        ]
+
+--------------------GPT 
+from django.db import models
+
+
+class Role(models.Model):
+    name = models.CharField(max_length=100)
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE,
+        related_name='roles'
+    )
+
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='created_roles'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name'],
+                name='unique_role_name_per_tenant'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.tenant.name})"
+        
+        
+ --------------------        
+--------------------Original
+# apps/accounts/models/permission.py
+class Permission(models.Model):
+    code = models.CharField(max_length=100, unique=True, db_index=True)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            # For permission grouping queries
+            models.Index(fields=['code'], name='perm_code_idx'),
+        ]
+        
+--------------------GPT 
+class Permission(models.Model):
+    code = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.code
+        
+ -------------------- 
+ --------------------Original
+# apps/accounts/models/role_permission.py
+class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, db_index=True)
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ['role', 'permission']
+        indexes = [
+            models.Index(fields=['role', 'permission'], name='role_perm_composite_idx'),
+        ]
+        
+--------------------GPT 
+class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['role', 'permission'],
+                name='unique_role_permission'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.role} → {self.permission}"
+        
+ -------------------- 
+ --------------------Original
+# apps/accounts/models/user_role.py
+class UserRole(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, db_index=True)
+    role = models.ForeignKey(Role, on_delete=models.CASCADE, db_index=True)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    assigned_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='role_assignments')
+
+    class Meta:
+        unique_together = ['user', 'role']
+        indexes = [
+            models.Index(fields=['user', 'role'], name='user_role_composite_idx'),
+        ]
+--------------------GPT
+class UserRole(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    assigned_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='role_assignments'
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'role'],
+                name='unique_user_role'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} → {self.role}"
+
+--------------------------------------------------------------inventory
+
+inventory/
+├── models/
+│   ├── item.py
+│   ├── category.py
+│   ├── stock.py
+│   ├── assignment.py
+│   ├── unit.py            # 🔥 NEW
+│
+├── services/
+│   ├── inventory_service.py
+│   ├── stock_service.py
+│
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+│
+├── utils/
+│   ├── calculations.py
+├── admin.py
+
+
+Unit
+- name        # Kilogram
+- symbol      # kg
+- category    # WEIGHT / VOLUME / COUNT
+
+Category
+- name
+- parent
+- tenant
+
+Item
+- name
+- unit (FK)
+- threshold
+- category
+- tenant
+
+Stock
+- item
+- current_quantity
+
+ItemAssignment
+- item
+- user
+- tenant
+
+--------------------
+ --------------------Original
+# apps/inventory/models/unit.py
+class Unit(models.Model):
+    name = models.CharField(max_length=50, db_index=True)
+    symbol = models.CharField(max_length=10, unique=True, db_index=True)
+    category = models.CharField(
+        max_length=20,
+        choices=[('WEIGHT', 'Weight'), ('VOLUME', 'Volume'), ('COUNT', 'Count')],
+        db_index=True
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['category', 'name'], name='unit_category_name_idx'),
+        ]
+--------------------GPT
+class Unit(models.Model):
+
+    class UnitCategory(models.TextChoices):
+        WEIGHT = "WEIGHT", "Weight"
+        VOLUME = "VOLUME", "Volume"
+        COUNT = "COUNT", "Count"
+
+    name = models.CharField(max_length=50)
+    symbol = models.CharField(max_length=10)
+
+    category = models.CharField(
+        max_length=20,
+        choices=UnitCategory.choices
+    )
+
+    conversion_factor = models.FloatField(
+        help_text="Relative to base unit (e.g., g=1, kg=1000)"
+    )
+
+    is_base_unit = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['symbol', 'category'],
+                name='unique_unit_symbol_category'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['category']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.symbol})"
+
+--------------------
+ --------------------Original
+# apps/inventory/models/category.py
+class Category(models.Model):
+    name = models.CharField(max_length=100)
+    parent = models.ForeignKey('self', on_delete=models.CASCADE, null=True, blank=True, db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'name'], name='cat_tenant_name_idx'),
+            models.Index(fields=['parent', 'tenant'], name='cat_parent_tenant_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'parent'],
+                name='unique_category_hierarchy'
+            )
+        ]
+        
+--------------------GPT
+from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=100)
+
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['tenant', 'name'], name='cat_tenant_name_idx'),
+            models.Index(fields=['parent', 'tenant'], name='cat_parent_tenant_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'parent'],
+                name='unique_category_hierarchy'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        parent = self.parent
+        while parent:
+            if parent == self:
+                raise ValidationError("Circular category hierarchy detected")
+            parent = parent.parent
+            
+            
+--------------------
+ --------------------Original
+# apps/inventory/models/item.py
+class Item(models.Model):
+    name = models.CharField(max_length=200, db_index=True)
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT, db_index=True)
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+    category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    sku = models.CharField(max_length=50, blank=True)
+    barcode = models.CharField(max_length=100, blank=True, db_index=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            # For quick item search within a tenant
+            models.Index(fields=['tenant', 'name', 'is_active'], name='item_tenant_name_active_idx'),
+            # For category-based filtering
+            models.Index(fields=['tenant', 'category'], name='item_tenant_category_idx'),
+            # For barcode scanning
+            models.Index(fields=['tenant', 'barcode'], name='item_tenant_barcode_idx'),
+            # For low stock alerts
+            models.Index(fields=['tenant', 'is_active'], name='item_tenant_active_idx'),
+            # Partial index for active items only (PostgreSQL specific)
+            models.Index(
+                fields=['tenant'],
+                name='item_active_only_idx',
+                condition=models.Q(is_active=True)
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name'],
+                name='unique_item_name_per_tenant'
+            ),
+            models.UniqueConstraint(
+                fields=['tenant', 'sku'],
+                name='unique_sku_per_tenant',
+                condition=models.Q(sku__isnull=False)
+            )
+        ]
+        
+--------------------GPT
+from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=200)
+
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT)
+
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True
+    )
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE
+    )
+
+    sku = models.CharField(max_length=50, null=True, blank=True)
+
+    barcode = models.CharField(max_length=100, blank=True)
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'name']),
+            models.Index(fields=['tenant', 'category']),
+            models.Index(fields=['tenant', 'barcode']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'category'],
+                name='unique_item_per_category'
+            ),
+            models.UniqueConstraint(
+                fields=['tenant', 'sku'],
+                name='unique_sku_per_tenant',
+                condition=models.Q(sku__isnull=False)
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.category and self.category.tenant_id != self.tenant_id:
+            raise ValidationError("Category must belong to same tenant")
+--------------------
+ --------------------Original
+# apps/inventory/models/stock.py
+class Stock(models.Model):
+    item = models.OneToOneField(Item, on_delete=models.CASCADE, db_index=True)
+    current_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    last_updated = models.DateTimeField(auto_now=True, db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'current_quantity'], name='stock_tenant_qty_idx'),
+            # Partial index for items below threshold
+            models.Index(
+                fields=['tenant'],
+                name='stock_low_quantity_idx',
+                condition=models.Q(current_quantity__lte=models.F('item__threshold'))
+            )
+        ]
+  --------------------GPT      
+ class Stock(models.Model):
+    item = models.OneToOneField(Item, on_delete=models.CASCADE)
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    current_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+
+    last_updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant'], name='stock_tenant_idx'),
+
+            models.Index(fields=['tenant', 'last_updated'], name='stock_tenant_updated_idx'),
+
+            models.Index(
+                fields=['tenant'],
+                name='stock_low_quantity_idx',
+                condition=models.Q(current_quantity__lte=models.F('threshold'))
+            ),
+        ]
+
+    def clean(self):
+        if self.item and self.tenant != self.item.tenant:
+            raise ValidationError("Stock tenant must match item tenant")       
+        
+--------------------
+ --------------------Original
+# apps/inventory/models/assignment.py
+class ItemAssignment(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE, db_index=True)
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE, db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    assigned_by = models.ForeignKey('accounts.User', on_delete=models.SET_NULL, 
+                                   null=True, related_name='assignments_made')
+    is_active = models.BooleanField(default=True, db_index=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'user', 'is_active'], name='assign_tenant_user_active_idx'),
+            models.Index(fields=['tenant', 'item', 'is_active'], name='assign_tenant_item_active_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['item', 'user'],
+                name='unique_active_assignment',
+                condition=models.Q(is_active=True)
+            )
+        ]
+ --------------------GPT 
+class ItemAssignment(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE)
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    assigned_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='assignments_made'
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant', 'user', 'is_active'],
+                name='assign_tenant_user_active_idx'
+            ),
+            models.Index(
+                fields=['tenant', 'item', 'is_active'],
+                name='assign_tenant_item_active_idx'
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'item', 'user'],
+                name='unique_active_assignment',
+                condition=models.Q(is_active=True)
+            )
+        ]
+
+    def clean(self):
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.user.tenant_id != self.tenant_id:
+            raise ValidationError("User must belong to same tenant")
+
+--------------------------------------------------------------purchases
+
+purchases/
+├── models.py
+├── services/
+│   ├── purchase_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── signals.py
+├── admin.py
+
+Purchase
+- item
+- quantity
+- cost
+- date
+- tenant
+
+# apps/purchases/models.py
+class Purchase(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT, db_index=True)
+    quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    cost = models.DecimalField(max_digits=12, decimal_places=2)
+    date = models.DateTimeField(db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    recorded_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+    supplier = models.CharField(max_length=255, blank=True)
+    invoice_number = models.CharField(max_length=100, blank=True)
+
+    class Meta:
+        indexes = [
+            # For expense reports
+            models.Index(fields=['tenant', 'date'], name='purchase_tenant_date_idx'),
+            # For item purchase history
+            models.Index(fields=['item', 'date'], name='purchase_item_date_idx'),
+            # For cost analysis
+            models.Index(fields=['tenant', 'item', 'date'], name='purchase_tenant_item_date_idx'),
+        ]
+
+ --------------------GPT
+class Purchase(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+
+    quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    date = models.DateTimeField()
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    recorded_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+
+    supplier = models.CharField(max_length=255, blank=True, null=True)
+    invoice_number = models.CharField(max_length=100, blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'date'], name='purchase_tenant_date_idx'),
+            models.Index(fields=['tenant', 'item', 'date'], name='purchase_tenant_item_date_idx'),
+        ]
+
+    def clean(self):
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.recorded_by.tenant_id != self.tenant_id:
+            raise ValidationError("User must belong to same tenant")
+
+--------------------------------------------------------------usage
+
+usage/
+├── models.py
+├── services/
+│   ├── usage_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── signals.py
+├── admin.py
+
+
+Usage
+- item
+- quantity_used
+- shift
+- date
+- tenant
+
+
+# apps/usage/models.py
+class Usage(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT, db_index=True)
+    quantity_used = models.DecimalField(max_digits=10, decimal_places=2)
+    shift = models.ForeignKey('shifts.Shift', on_delete=models.PROTECT, db_index=True)
+    date = models.DateTimeField(auto_now_add=True, db_index=True)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    used_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            # For daily reports
+            models.Index(fields=['tenant', 'date'], name='usage_tenant_date_idx'),
+            # For item usage tracking
+            models.Index(fields=['item', 'date'], name='usage_item_date_idx'),
+            # For shift reports
+            models.Index(fields=['shift', 'item'], name='usage_shift_item_idx'),
+            # For user usage tracking
+            models.Index(fields=['used_by', 'date'], name='usage_user_date_idx'),
+            # Composite for complex queries
+            models.Index(
+                fields=['tenant', 'item', 'date'],
+                name='usage_tenant_item_date_idx'
+            ),
+        ]
+        
+        
+ --------------------GPT
+ class Usage(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+
+    quantity_used = models.DecimalField(max_digits=10, decimal_places=2)
+
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    total_cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    shift = models.ForeignKey('shifts.Shift', on_delete=models.PROTECT)
+
+    used_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    used_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+
+    assignment = models.ForeignKey(
+        'inventory.ItemAssignment',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'used_at'], name='usage_tenant_time_idx'),
+
+            models.Index(fields=['tenant', 'item', 'used_at'], name='usage_item_time_idx'),
+
+            models.Index(fields=['shift'], name='usage_shift_idx'),
+        ]
+
+    def clean(self):
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.used_by.tenant_id != self.tenant_id:
+            raise ValidationError("User must belong to same tenant")
+
+        if self.shift.tenant_id != self.tenant_id:
+            raise ValidationError("Shift must belong to same tenant")
+
+--------------------------------------------------------------shifts
+
+shifts/
+├── models.py
+├── services/
+│   ├── shift_service.py
+│   ├── report_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── admin.py
+
+
+
+Shift
+- opened_by
+- closed_by
+- opened_at
+- closed_at
+- status
+- tenant
+
+
+# apps/shifts/models.py
+class Shift(models.Model):
+    opened_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, 
+                                 related_name='shifts_opened', db_index=True)
+    closed_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT, 
+                                 null=True, blank=True, related_name='shifts_closed')
+    opened_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=[('open', 'Open'), ('closed', 'Closed')],
+        default='open',
+        db_index=True
+    )
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE, db_index=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            # For active shift lookup (most critical)
+            models.Index(
+                fields=['tenant', 'status'],
+                name='shift_tenant_status_idx',
+                condition=models.Q(status='open')
+            ),
+            # For shift history queries
+            models.Index(fields=['tenant', 'opened_at'], name='shift_tenant_date_idx'),
+            # For user shift history
+            models.Index(fields=['opened_by', 'opened_at'], name='shift_user_date_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant'],
+                name='one_open_shift_per_tenant',
+                condition=models.Q(status='open')
+            )
+        ]
+        
+ --------------------GPT
+ from django.db import models
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+
+class Shift(models.Model):
+    opened_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.PROTECT,
+        related_name='shifts_opened'
+    )
+
+    closed_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='shifts_closed'
+    )
+
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('open', 'Open'), ('closed', 'Closed')],
+        default='open'
+    )
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    notes = models.TextField(blank=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant'],
+                name='shift_open_per_tenant_idx',
+                condition=models.Q(status='open')
+            ),
+            models.Index(fields=['tenant', 'opened_at'], name='shift_tenant_date_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant'],
+                name='one_open_shift_per_tenant',
+                condition=models.Q(status='open')
+            )
+        ]
+
+    def clean(self):
+        if self.opened_by and self.opened_by.tenant_id != self.tenant_id:
+            raise ValidationError("Opened_by must belong to same tenant")
+
+        if self.closed_by and self.closed_by.tenant_id != self.tenant_id:
+            raise ValidationError("Closed_by must belong to same tenant")
+
+    def close(self, user):
+        if self.status == 'closed':
+            raise Exception("Shift already closed")
+
+        self.status = 'closed'
+        self.closed_by = user
+        self.closed_at = timezone.now()
+        self.save()
+
+    def __str__(self):
+        return f"{self.tenant.name} - {self.status}"
+
+--------------------------------------------------------------notifications
+
+notifications/
+├── tasks.py               # Celery tasks
+├── services/
+│   ├── email_service.py
+│   ├── whatsapp_service.py
+├── utils/
+│   ├── formatters.py
+├── apps.py
+
+
+
+
+
+--------------------------------------------------------------Redis Caching Strategy
+# config/cache_config.py
+from django.core.cache import cache
+from functools import wraps
+import hashlib
+import json
+
+class CacheManager:
+    """Centralized cache management with different TTLs based on data type"""
+    
+    # Cache TTLs (in seconds)
+    TTL = {
+        'permissions': 3600,      # 1 hour - rarely changes
+        'user_roles': 1800,       # 30 minutes
+        'stock_levels': 300,      # 5 minutes
+        'active_shift': 60,       # 1 minute
+        'item_list': 600,         # 10 minutes
+        'dashboard_stats': 300,   # 5 minutes
+    }
+    
+    @staticmethod
+    def get_cache_key(prefix, tenant_id, *args):
+        """Generate consistent cache keys"""
+        key_parts = [str(prefix), str(tenant_id)] + [str(arg) for arg in args]
+        return f"cache:{':'.join(key_parts)}"
+    
+    @staticmethod
+    def invalidate_tenant_cache(tenant_id, prefixes=None):
+        """Invalidate specific cache patterns for a tenant"""
+        if prefixes is None:
+            prefixes = ['permissions', 'user_roles', 'stock_levels', 
+                       'item_list', 'dashboard_stats']
+        
+        keys_to_delete = []
+        for prefix in prefixes:
+            # Use pattern matching for Redis
+            pattern = f"cache:{prefix}:{tenant_id}*"
+            keys_to_delete.extend(cache.keys(pattern))
+        
+        if keys_to_delete:
+            cache.delete_many(keys_to_delete)
+            
+            
+            
+--------------------------------------------------------------RBAC Caching Implementation
+# apps/accounts/services/permission_cache.py
+from django.core.cache import cache
+from apps.accounts.models import UserRole, RolePermission
+import logging
+
+logger = logging.getLogger(__name__)
+
+class PermissionCache:
+    """Optimized permission checking with Redis cache"""
+    
+    @staticmethod
+    def get_user_permissions(user_id, tenant_id):
+        """Get cached user permissions"""
+        cache_key = f"cache:permissions:{tenant_id}:user:{user_id}"
+        
+        # Try cache first
+        permissions = cache.get(cache_key)
+        if permissions is not None:
+            return permissions
+        
+        # Cache miss - fetch from database with optimized query
+        permissions = list(
+            RolePermission.objects.filter(
+                role__userrole__user_id=user_id,
+                role__tenant_id=tenant_id
+            )
+            .select_related('permission')
+            .values_list('permission__code', flat=True)
+            .distinct()
+        )
+        
+        # Cache for 1 hour
+        cache.set(cache_key, permissions, timeout=3600)
+        return permissions
+    
+    @staticmethod
+    def invalidate_user_permissions(user_id, tenant_id):
+        """Invalidate user permissions cache"""
+        cache_key = f"cache:permissions:{tenant_id}:user:{user_id}"
+        cache.delete(cache_key)
+        logger.info(f"Invalidated permissions cache for user {user_id} in tenant {tenant_id}")
+    
+    @staticmethod
+    def check_permission(user_id, tenant_id, permission_code):
+        """Check if user has specific permission"""
+        permissions = PermissionCache.get_user_permissions(user_id, tenant_id)
+        return permission_code in permissions
+        
+        
+        
+--------------------------------------------------------------Stock Level Caching
+# apps/inventory/services/stock_cache.py
+from django.core.cache import cache
+from apps.inventory.models import Stock
+from decimal import Decimal
+import json
+
+class StockCache:
+    """Caching layer for frequently accessed stock data"""
+    
+    @staticmethod
+    def get_stock_level(tenant_id, item_id):
+        """Get cached stock level for an item"""
+        cache_key = f"cache:stock:{tenant_id}:item:{item_id}"
+        
+        stock_data = cache.get(cache_key)
+        if stock_data:
+            return stock_data
+        
+        # Fetch from database
+        try:
+            stock = Stock.objects.select_related('item').get(
+                tenant_id=tenant_id, 
+                item_id=item_id
+            )
+            stock_data = {
+                'item_id': item_id,
+                'item_name': stock.item.name,
+                'current_quantity': float(stock.current_quantity),
+                'threshold': float(stock.item.threshold),
+                'is_low': stock.current_quantity <= stock.item.threshold,
+                'last_updated': stock.last_updated.isoformat()
+            }
+            
+            # Cache for 5 minutes
+            cache.set(cache_key, stock_data, timeout=300)
+            return stock_data
+            
+        except Stock.DoesNotExist:
+            return None
+    
+    @staticmethod
+    def bulk_get_stock_levels(tenant_id, item_ids):
+        """Get multiple stock levels efficiently"""
+        cache_keys = {
+            f"cache:stock:{tenant_id}:item:{item_id}": item_id 
+            for item_id in item_ids
+        }
+        
+        # Try to get from cache first
+        cached_data = cache.get_many(cache_keys.keys())
+        
+        # Find missing items
+        missing_ids = [
+            item_id for key, item_id in cache_keys.items() 
+            if key not in cached_data
+        ]
+        
+        if missing_ids:
+            # Fetch missing from database
+            stocks = Stock.objects.filter(
+                tenant_id=tenant_id,
+                item_id__in=missing_ids
+            ).select_related('item')
+            
+            # Cache new data
+            pipeline = cache.client.pipeline() if hasattr(cache, 'client') else None
+            
+            for stock in stocks:
+                stock_data = {
+                    'item_id': stock.item_id,
+                    'item_name': stock.item.name,
+                    'current_quantity': float(stock.current_quantity),
+                    'threshold': float(stock.item.threshold),
+                    'is_low': stock.current_quantity <= stock.item.threshold,
+                    'last_updated': stock.last_updated.isoformat()
+                }
+                key = f"cache:stock:{tenant_id}:item:{stock.item_id}"
+                
+                if pipeline:
+                    pipeline.setex(key, 300, json.dumps(stock_data))
+                else:
+                    cache.set(key, stock_data, timeout=300)
+                
+                cached_data[key] = stock_data
+            
+            if pipeline:
+                pipeline.execute()
+        
+        return list(cached_data.values())
+        
+        
+        
+        
+-------------------------------------------------------------- Celery Background Tasks
+# config/celery_config.py
+from celery import Celery
+from celery.schedules import crontab
+from kombu import Queue, Exchange
+import os
+
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
+
+app = Celery('restaurant_inventory')
+
+# Load config from Django settings
+app.config_from_object('django.conf:settings', namespace='CELERY')
+
+# Define queues for different priority tasks
+app.conf.task_queues = (
+    Queue('high_priority', Exchange('high_priority'), routing_key='high_priority'),
+    Queue('default', Exchange('default'), routing_key='default'),
+    Queue('low_priority', Exchange('low_priority'), routing_key='low_priority'),
+    Queue('notifications', Exchange('notifications'), routing_key='notifications'),
+)
+
+# Task routing
+app.conf.task_routes = {
+    'apps.notifications.tasks.send_low_stock_alert': {
+        'queue': 'high_priority',
+        'routing_key': 'high_priority',
+    },
+    'apps.notifications.tasks.send_daily_report': {
+        'queue': 'notifications',
+        'routing_key': 'notifications',
+    },
+    'apps.inventory.tasks.update_stock_levels': {
+        'queue': 'default',
+        'routing_key': 'default',
+    },
+}
+
+# Scheduled tasks
+app.conf.beat_schedule = {
+    'send-daily-reports': {
+        'task': 'apps.notifications.tasks.send_daily_reports_to_all_tenants',
+        'schedule': crontab(hour=22, minute=0),  # 10 PM daily
+        'options': {'queue': 'notifications'}
+    },
+    'check-low-stock-every-30-minutes': {
+        'task': 'apps.notifications.tasks.check_low_stock_for_all_tenants',
+        'schedule': crontab(minute='*/30'),  # Every 30 minutes
+        'options': {'queue': 'high_priority'}
+    },
+    'cleanup-old-cache': {
+        'task': 'apps.inventory.tasks.cleanup_stale_cache',
+        'schedule': crontab(hour=3, minute=0),  # 3 AM daily
+        'options': {'queue': 'low_priority'}
+    },
+}
+
+app.autodiscover_tasks()
+
+
+-------------------------------------------------------------- Notification Tasks
+# apps/notifications/tasks.py
+from celery import shared_task
+from celery.utils.log import get_task_logger
+from django.db.models import F, Q, Sum, Count
+from django.utils import timezone
+from datetime import datetime, timedelta
+import logging
+
+logger = get_task_logger(__name__)
+
+@shared_task(bind=True, max_retries=3, default_retry_delay=60)
+def send_daily_report(self, tenant_id, report_date=None):
+    """
+    Generate and send daily report for a specific tenant
+    """
+    from apps.tenants.models import Tenant
+    from apps.usage.models import Usage
+    from apps.purchases.models import Purchase
+    from apps.notifications.services.email_service import EmailService
+    from apps.notifications.services.whatsapp_service import WhatsAppService
+    p
+    try:
+        tenant = Tenant.objects.get(id=tenant_id, is_active=True)
+        
+        if not report_date:
+            report_date = timezone.now().date()
+        
+        # Calculate date range
+        start_date = datetime.combine(report_date, datetime.min.time())
+        end_date = start_date + timedelta(days=1)
+        
+        # Get usage summary with optimized queries
+        usage_summary = (
+            Usage.objects.filter(
+                tenant=tenant,
+                date__gte=start_date,
+                date__lt=end_date
+            )
+            .values('item__name', 'item__unit__symbol')
+            .annotate(
+                total_used=Sum('quantity_used'),
+                usage_count=Count('id')
+            )
+            .order_by('-total_used')
+        )
+        
+        # Get usage by employee
+        usage_by_employee = (
+            Usage.objects.filter(
+                tenant=tenant,
+                date__gte=start_date,
+                date__lt=end_date
+            )
+            .values('used_by__first_name', 'used_by__last_name')
+            .annotate(
+                total_items_used=Count('id'),
+                total_quantity=Sum('quantity_used')
+            )
+            .order_by('-total_quantity')
+        )
+        
+        # Get purchases
+        purchases = (
+            Purchase.objects.filter(
+                tenant=tenant,
+                date__gte=start_date,
+                date__lt=end_date
+            )
+            .values('item__name')
+            .annotate(
+                total_purchased=Sum('quantity'),
+                total_cost=Sum('cost')
+            )
+            .order_by('-total_cost')
+        )
+        
+        # Get low stock items
+        low_stock_items = (
+            Stock.objects.filter(
+                tenant=tenant,
+                current_quantity__lte=F('item__threshold')
+            )
+            .select_related('item__unit')
+            .values(
+                'item__name',
+                'current_quantity',
+                'item__threshold',
+                'item__unit__symbol'
+            )
+        )
+        
+        # Prepare report data
+        report_data = {
+            'tenant_name': tenant.name,
+            'date': report_date,
+            'usage_summary': list(usage_summary),
+            'usage_by_employee': list(usage_by_employee),
+            'purchases': list(purchases),
+            'low_stock_items': list(low_stock_items),
+            'total_purchase_cost': sum(p['total_cost'] for p in purchases)
+        }
+        
+        # Send notifications in parallel
+        email_task = send_daily_report_email.delay(tenant.id, report_data)
+        whatsapp_task = send_daily_report_whatsapp.delay(tenant.id, report_data)
+        
+        return {
+            'status': 'success',
+            'tenant_id': tenant_id,
+            'date': str(report_date),
+            'email_task_id': email_task.id,
+            'whatsapp_task_id': whatsapp_task.id
+        }
+        
+    except Tenant.DoesNotExist:
+        logger.error(f"Tenant {tenant_id} not found or inactive")
+        return {'status': 'error', 'message': 'Tenant not found'}
+    except Exception as e:
+        logger.exception(f"Error generating daily report for tenant {tenant_id}: {str(e)}")
+        raise self.retry(exc=e)
+
+
+@shared_task(bind=True, max_retries=3)
+def check_low_stock_and_alert(self, tenant_id):
+    """
+    Check for low stock items and send alerts
+    """
+    from apps.inventory.models import Stock
+    from apps.notifications.services.notification_manager import NotificationManager
+    
+    try:
+        # Get all items below threshold with optimized query
+        low_stock_items = (
+            Stock.objects.filter(
+                tenant_id=tenant_id,
+                current_quantity__lte=F('item__threshold'),
+                item__is_active=True
+            )
+            .select_related('item', 'item__unit')
+        )
+        
+        if low_stock_items.exists():
+            # Group items by assigned users for targeted notifications
+            assignments = (
+                ItemAssignment.objects.filter(
+                    tenant_id=tenant_id,
+                    item__in=[stock.item_id for stock in low_stock_items],
+                    is_active=True
+                )
+                .select_related('user', 'item')
+            )
+            
+            # Create assignment map
+            item_assignments = {}
+            for assignment in assignments:
+                if assignment.item_id not in item_assignments:
+                    item_assignments[assignment.item_id] = []
+                item_assignments[assignment.item_id].append(assignment.user)
+            
+            # Send alerts
+            notification_manager = NotificationManager(tenant_id)
+            
+            for stock in low_stock_items:
+                assigned_users = item_assignments.get(stock.item_id, [])
+                
+                alert_data = {
+                    'item_name': stock.item.name,
+                    'current_quantity': float(stock.current_quantity),
+                    'threshold': float(stock.item.threshold),
+                    'unit': stock.item.unit.symbol,
+                    'assigned_users': [user.email for user in assigned_users],
+                    'tenant_id': tenant_id
+                }
+                
+                # Send to assigned users
+                if assigned_users:
+                    notification_manager.send_low_stock_alert_to_users(assigned_users, alert_data)
+                
+                # Also send to tenant owner
+                notification_manager.send_low_stock_alert_to_owner(alert_data)
+        
+        return {
+            'status': 'success',
+            'tenant_id': tenant_id,
+            'low_stock_count': low_stock_items.count()
+        }
+        
+    except Exception as e:
+        logger.exception(f"Error checking low stock for tenant {tenant_id}: {str(e)}")
+        raise self.retry(exc=e)
+
+
+@shared_task
+def send_daily_reports_to_all_tenants():
+    """
+    Celery beat task to send reports to all active tenants
+    """
+    from apps.tenants.models import Tenant
+    
+    active_tenants = Tenant.objects.filter(is_active=True)
+    yesterday = timezone.now().date() - timedelta(days=1)
+    
+    task_ids = []
+    for tenant in active_tenants:
+        task = send_daily_report.delay(tenant.id, yesterday)
+        task_ids.append(task.id)
+    
+    logger.info(f"Queued daily reports for {len(task_ids)} tenants")
+    return {'queued_tasks': len(task_ids), 'task_ids': task_ids}
+    
+    
+    
+    
+-------------------------------------------------------------- Notification Services
+# apps/notifications/services/notification_manager.py
+from django.core.cache import cache
+from django.template.loader import render_to_string
+import logging
+
+logger = logging.getLogger(__name__)
+
+class NotificationManager:
+    """
+    Centralized notification manager with rate limiting and deduplication
+    """
+    
+    def __init__(self, tenant_id):
+        self.tenant_id = tenant_id
+    
+    def should_send_notification(self, notification_type, key, cooldown_minutes=30):
+        """
+        Check if notification should be sent (prevent spam)
+        """
+        cache_key = f"notif:cooldown:{self.tenant_id}:{notification_type}:{key}"
+        
+        if cache.get(cache_key):
+            return False
+        
+        # Set cooldown
+        cache.set(cache_key, True, timeout=cooldown_minutes * 60)
+        return True
+    
+    def send_low_stock_alert_to_users(self, users, alert_data):
+        """
+        Send low stock alerts to specific users
+        """
+        from apps.notifications.services.email_service import EmailService
+        from apps.notifications.services.whatsapp_service import WhatsAppService
+        
+        for user in users:
+            # Check cooldown
+            notification_key = f"low_stock:{alert_data['item_name']}:{user.id}"
+            
+            if not self.should_send_notification('low_stock', notification_key):
+                continue
+            
+            # Send email
+            if user.email:
+                EmailService.send_low_stock_alert(
+                    user_email=user.email,
+                    user_name=f"{user.first_name} {user.last_name}",
+                    alert_data=alert_data
+                )
+            
+            # Send WhatsApp if phone number available
+            if user.phone_number:
+                WhatsAppService.send_low_stock_alert(
+                    phone_number=user.phone_number,
+                    alert_data=alert_data
+                )
+    
+    def send_low_stock_alert_to_owner(self, alert_data):
+        """
+        Send alert to restaurant owner
+        """
+        from apps.tenants.models import Tenant
+        
+        try:
+            tenant = Tenant.objects.select_related('owner').get(id=self.tenant_id)
+            owner = tenant.owner
+            
+            notification_key = f"low_stock_owner:{alert_data['item_name']}"
+            
+            if self.should_send_notification('low_stock_owner', notification_key):
+                from apps.notifications.services.email_service import EmailService
+                from apps.notifications.services.whatsapp_service import WhatsAppService
+                
+                if owner.email:
+                    EmailService.send_low_stock_alert_to_owner(
+                        owner_email=owner.email,
+                        owner_name=f"{owner.first_name} {owner.last_name}",
+                        alert_data=alert_data
+                    )
+                
+                if owner.phone_number:
+                    WhatsAppService.send_low_stock_alert(
+                        phone_number=owner.phone_number,
+                        alert_data=alert_data
+                    )
+                    
+        except Tenant.DoesNotExist:
+            logger.error(f"Tenant {self.tenant_id} not found")
+
+
+# apps/notifications/services/email_service.py
+from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
+from django.conf import settings
+import logging
+
+logger = logging.getLogger(__name__)
+
+class EmailService:
+    """Email notification service"""
+    
+    @staticmethod
+    def send_daily_report(tenant_id, report_data):
+        """Send daily report email"""
+        try:
+            subject = f"Daily Inventory Report - {report_data['date']}"
+            
+            # Render HTML template
+            html_content = render_to_string('emails/daily_report.html', {
+                'report': report_data,
+                'tenant_name': report_data['tenant_name']
+            })
+            
+            # Create email
+            email = EmailMultiAlternatives(
+                subject=subject,
+                body=html_content,
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                to=[report_data['owner_email']],
+            )
+            email.attach_alternative(html_content, "text/html")
+            
+            # Attach PDF if generated
+            # pdf = generate_report_pdf(report_data)
+            # email.attach(f"report_{report_data['date']}.pdf", pdf, 'application/pdf')
+            
+            email.send()
+            logger.info(f"Daily report sent to tenant {tenant_id}")
+            
+        except Exception as e:
+            logger.exception(f"Error sending email report to tenant {tenant_id}: {str(e)}")
+            raise
+    
+    @staticmethod
+    def send_low_stock_alert(user_email, user_name, alert_data):
+        """Send low stock alert email"""
+        subject = f"⚠️ Low Stock Alert: {alert_data['item_name']}"
+        
+        html_content = render_to_string('emails/low_stock_alert.html', {
+            'user_name': user_name,
+            'alert': alert_data
+        })
+        
+        email = EmailMultiAlternatives(
+            subject=subject,
+            body=html_content,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            to=[user_email],
+        )
+        email.attach_alternative(html_content, "text/html")
+        email.send()
+
+
+# apps/notifications/services/whatsapp_service.py
+import requests
+from django.conf import settings
+import logging
+
+logger = logging.getLogger(__name__)
+
+class WhatsAppService:
+    """WhatsApp notification service using Twilio or WhatsApp Business API"""
+    
+    @staticmethod
+    def send_message(phone_number, message, template_name=None):
+        """
+        Send WhatsApp message using preferred provider
+        """
+        # Example using Twilio
+        if settings.WHATSAPP_PROVIDER == 'twilio':
+            return WhatsAppService._send_twilio(phone_number, message)
+        # Example using WhatsApp Business API
+        elif settings.WHATSAPP_PROVIDER == 'whatsapp_business':
+            return WhatsAppService._send_whatsapp_business(phone_number, message, template_name)
+    
+    @staticmethod
+    def _send_twilio(phone_number, message):
+        """Send via Twilio"""
+        try:
+            from twilio.rest import Client
+            
+            client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
+            
+            message = client.messages.create(
+                body=message,
+                from_=f'whatsapp:{settings.TWILIO_WHATSAPP_NUMBER}',
+                to=f'whatsapp:{phone_number}'
+            )
+            
+            logger.info(f"WhatsApp message sent to {phone_number}, SID: {message.sid}")
+            return message.sid
+            
+        except Exception as e:
+            logger.exception(f"Error sending WhatsApp to {phone_number}: {str(e)}")
+            raise
+    
+    @staticmethod
+    def send_low_stock_alert(phone_number, alert_data):
+        """Send low stock WhatsApp alert"""
+        message = (
+            f"⚠️ *Low Stock Alert*\n\n"
+            f"Item: *{alert_data['item_name']}*\n"
+            f"Current: {alert_data['current_quantity']} {alert_data['unit']}\n"
+            f"Threshold: {alert_data['threshold']} {alert_data['unit']}\n\n"
+            f"Please restock soon!"
+        )
+        
+        return WhatsAppService.send_message(phone_number, message)
+    
+    @staticmethod
+    def send_daily_report_summary(phone_number, report_data):
+        """Send WhatsApp report summary"""
+        total_used = sum(item['total_used'] for item in report_data['usage_summary'])
+        
+        message = (
+            f"📊 *Daily Report - {report_data['date']}*\n\n"
+            f"Total Items Used: {total_used}\n"
+            f"Total Purchases: ${report_data['total_purchase_cost']:.2f}\n"
+            f"Low Stock Items: {len(report_data['low_stock_items'])}\n\n"
+            f"Top Used Items:\n"
+        )
+        
+        for item in report_data['usage_summary'][:3]:
+            message += f"• {item['item__name']}: {item['total_used']} {item['item__unit__symbol']}\n"
+        
+        message += f"\nFull report sent to your email."
+        
+        return WhatsAppService.send_message(phone_number, message)
+        
+        
+        
+-------------------------------------------------------------- Optimized GraphQL Queries
+# apps/inventory/schema/queries.py
+import graphene
+from graphene_django import DjangoObjectType
+from django.db.models import Prefetch, Q, F, Count, Sum
+from graphene_django.filter import DjangoFilterConnectionField
+from apps.inventory.models import Item, Stock, Category, ItemAssignment
+from apps.accounts.services.permission_cache import PermissionCache
+
+class ItemNode(DjangoObjectType):
+    current_stock = graphene.Float()
+    is_low_stock = graphene.Boolean()
+    assigned_users = graphene.List('apps.accounts.schema.queries.UserNode')
+    
+    class Meta:
+        model = Item
+        filter_fields = {
+            'name': ['exact', 'icontains', 'istartswith'],
+            'category__name': ['exact'],
+            'is_active': ['exact'],
+        }
+        interfaces = (graphene.relay.Node,)
+    
+    def resolve_current_stock(self, info):
+        """Efficiently get stock level (with caching)"""
+        from apps.inventory.services.stock_cache import StockCache
+        
+        stock_data = StockCache.get_stock_level(
+            info.context.tenant.id, 
+            self.id
+        )
+        return stock_data['current_quantity'] if stock_data else 0
+    
+    def resolve_is_low_stock(self, info):
+        """Check if stock is below threshold"""
+        stock_data = StockCache.get_stock_level(
+            info.context.tenant.id,
+            self.id
+        )
+        return stock_data['is_low'] if stock_data else False
+    
+    def resolve_assigned_users(self, info):
+        """Get users assigned to this item"""
+        return User.objects.filter(
+            itemassignment__item=self,
+            itemassignment__is_active=True,
+            tenant=info.context.tenant
+        )
+
+class Query(graphene.ObjectType):
+    items = DjangoFilterConnectionField(ItemNode)
+    low_stock_items = graphene.List(ItemNode)
+    assigned_items = graphene.List(ItemNode)
+    
+    def resolve_items(self, info, **kwargs):
+        """Optimized items query with necessary prefetches"""
+        tenant = info.context.tenant
+        
+        # Build optimized queryset
+        queryset = Item.objects.filter(
+            tenant=tenant,
+            is_active=True
+        ).select_related(
+            'unit', 'category'
+        ).prefetch_related(
+            Prefetch(
+                'stock',
+                queryset=Stock.objects.only('current_quantity')
+            ),
+            Prefetch(
+                'itemassignment_set',
+                queryset=ItemAssignment.objects.filter(
+                    is_active=True
+                ).select_related('user')
+            )
+        )
+        
+        return queryset
+    
+    def resolve_low_stock_items(self, info):
+        """Get items below threshold with optimized query"""
+        tenant = info.context.tenant
+        
+        # Use the partial index we created
+        return Item.objects.filter(
+            tenant=tenant,
+            is_active=True,
+            stock__current_quantity__lte=F('threshold')
+        ).select_related('unit', 'category', 'stock')
+    
+    def resolve_assigned_items(self, info):
+        """Get items assigned to current user"""
+        user = info.context.user
+        tenant = info.context.tenant
+        
+        return Item.objects.filter(
+            tenant=tenant,
+            itemassignment__user=user,
+            itemassignment__is_active=True,
+            is_active=True
+        ).select_related('unit', 'category', 'stock')
+        
+        
+        
+        
+-------------------------------------------------------------- Database Connection Pooling
+# config/settings/production.py
+DATABASES = {
+    'default': {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': env('POSTGRES_DB'),
+        'USER': env('POSTGRES_USER'),
+        'PASSWORD': env('POSTGRES_PASSWORD'),
+        'HOST': env('POSTGRES_HOST'),
+        'PORT': env('POSTGRES_PORT', default='5432'),
+        'CONN_MAX_AGE': 600,  # Persistent connections (10 minutes)
+        'OPTIONS': {
+            'connect_timeout': 10,
+            'options': '-c statement_timeout=30000',  # 30 second query timeout
+            # Connection pooling settings
+            'keepalives': 1,
+            'keepalives_idle': 30,
+            'keepalives_interval': 10,
+            'keepalives_count': 5,
+        },
+        # If using connection pooler like PgBouncer
+        'DISABLE_SERVER_SIDE_CURSORS': True,  # Important for PgBouncer
+    }
+}
+
+REDIS_CACHE_URL = env('REDIS_CACHE_URL', default='redis://redis:6379/1')
+REDIS_CELERY_URL = env('REDIS_CELERY_URL', default='redis://redis:6379/2')
+REDIS_SESSION_URL = env('REDIS_SESSION_URL', default='redis://redis:6379/3')
+
+CACHES = {
+    'default': {
+        'BACKEND': 'django_redis.cache.RedisCache',
+        'LOCATION': REDIS_CACHE_URL,
+        'OPTIONS': {
+            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+            'PARSER_CLASS': 'redis.connection.HiredisParser',
+            'CONNECTION_POOL_CLASS': 'redis.BlockingConnectionPool',
+            'CONNECTION_POOL_CLASS_KWARGS': {
+                'max_connections': 50,
+                'timeout': 20,
+            },
+            'MAX_CONNECTIONS': 1000,
+            'PICKLE_VERSION': -1,
+        },
+        'KEY_PREFIX': 'inv',
+        'TIMEOUT': 300,
+    }
+}
+
+
+-------------------------------------------------------------- Performance Monitoring
+
+# apps/core/middleware/performance.py
+import time
+import logging
+from django.db import connection, reset_queries
+from django.utils.deprecation import MiddlewareMixin
+
+logger = logging.getLogger('performance')
+
+class PerformanceMonitoringMiddleware(MiddlewareMixin):
+    """Monitor query performance and slow queries"""
+    
+    def process_request(self, request):
+        request.start_time = time.time()
+        reset_queries()
+    
+    def process_response(self, request, response):
+        if hasattr(request, 'start_time'):
+            duration = time.time() - request.start_time
+            queries = len(connection.queries)
+            
+            # Log slow requests (> 1 second)
+            if duration > 1:
+                logger.warning(
+                    f"SLOW REQUEST: {request.method} {request.path} "
+                    f"({duration:.2f}s, {queries} queries)"
+                )
+                
+                # Log individual slow queries
+                for query in connection.queries:
+                    if float(query['time']) > 0.1:  # > 100ms
+                        logger.warning(
+                            f"SLOW QUERY ({query['time']}s): {query['sql']}"
+                        )
+            
+            # Add performance headers
+            response['X-Response-Time'] = f"{duration:.3f}s"
+            response['X-Query-Count'] = str(queries)
+        
+        return response
+        
+        
+        
+ -------------------------------------------------------------- Updates
+ FINAL VERDICT
+
+Your architecture is genuinely strong.
+
+You are already thinking at:
+
+SaaS architecture level
+ERP design level
+enterprise RBAC level
+
+The most important improvements now are:
+
+Disable Django permissions
+Add tenant validation everywhere
+Add stock movement ledger
+Add analytics summary tables
+Cache permissions
+Move to tenant-user join table
+Add auditability everywhere
+Use service layer strictly
+Add soft deletes
+Optimize GraphQL early
+
+Your system is no longer a “small app.”
+
+You are building:
+
+inventory ERP
+tenant SaaS
+ 
+ 
+  -----------------------DO NOT USE DJANGO MODEL PERMISSIONS
+  This is the correct approach for your system.
+
+Django permissions are:
+
+tightly coupled to Django Admin
+tied to models
+not tenant-aware
+not dynamic enough for SaaS RBAC
+difficult for frontend authorization
+difficult for GraphQL permission composition
+
+For example Django auto-generates:
+
+add_user
+change_user
+delete_user
+view_user
+
+These are NOT suitable for your application RBAC.
+
+BEST PRACTICE
+
+Use your OWN permission system completely.
+
+Exactly like you're doing now:
+
+Permission
+- code
+- name
+- description
+
+EXCELLENT.
+
+
+----------------------- HOW TO PREVENT CONFLICT WITH DJANGO PERMISSIONS
+Simple:
+
+Option A (BEST)
+
+Disable Django model permissions globally.
+
+Inside every model:
+
+class Meta:
+    default_permissions = ()
+
+Example:
+
+class Item(models.Model):
+    ...
+
+    class Meta:
+        default_permissions = ()
+
+This prevents Django from generating:
+
+add_item
+change_item
+delete_item
+view_item
+
+Do this for ALL business models.
+
+
+
+ALSO REMOVE DJANGO AUTH PERMISSION USAGE
+
+You will NOT use:
+
+user.has_perm()
+
+Instead you build:
+
+user_has_permission(user, "create_item")
+
+through your own RBAC service.
+
+
+-----------------------  CRITICAL IMPROVEMENT: ADD TENANT SAFETY VALIDATION
+Right now there is a hidden security issue.
+
+Example:
+
+A role from Tenant A could accidentally be assigned to User from Tenant B.
+
+You MUST enforce tenant consistency.
+
+BEST PRACTICE
+
+Inside UserRole.clean()
+
+from django.core.exceptions import ValidationError
+
+def clean(self):
+    if self.user.tenant_id != self.role.tenant_id:
+        raise ValidationError(
+            "User and role must belong to same tenant"
+        )
+
+Same for:
+
+RolePermission
+ItemAssignment
+Usage
+Purchases
+Stock
+
+EVERYTHING.
+
+
+
+-----------------------  BASE TENANT MODEL
+YOU NEED A BASE TENANT MODEL
+
+VERY IMPORTANT.
+
+Create:
+
+core/models.py
+class TenantAwareModel(models.Model):
+    tenant = models.ForeignKey(
+        "tenants.Tenant",
+        on_delete=models.CASCADE,
+        db_index=True
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        abstract = True
+
+Then:
+
+class Item(TenantAwareModel):
+
+----------------------- ENTER: MATERIALIZED ANALYTICS / AGGREGATION
+
+Do NOT compute everything live forever.
+
+Instead:
+
+Create:
+
+DailyItemUsageSummary
+
+Example:
+
+class DailyItemUsageSummary(models.Model):
+    tenant = models.ForeignKey(Tenant)
+    item = models.ForeignKey(Item)
+
+    date = models.DateField()
+
+    total_used = models.DecimalField(...)
+    total_cost = models.DecimalField(...)
+
+    class Meta:
+        unique_together = ("tenant", "item", "date")
+
+Then nightly Celery jobs aggregate data.
+
+Dashboard reads summaries instead of raw Usage rows.
+
+THIS IS HUGE.
+
+This is how scalable analytics systems work.
+
+----------------------- HOW TO HANDLE DASHBOARD PERMISSIONS 
+This is the correct way:
+
+DO NOT create permissions like:
+
+view_dashboard_chart_1
+view_dashboard_chart_2
+
+That becomes impossible to manage.
+
+BEST PRACTICE
+
+Use feature-level permissions:
+
+view_dashboard
+view_inventory_analytics
+view_purchase_analytics
+view_usage_analytics
+view_shift_analytics
+view_financial_reports
+
+Then frontend conditionally renders widgets.
+
+Example:
+
+{hasPermission("view_usage_analytics") && (
+   <UsageChart />
+)}
+
+
+----------------------- BACKEND ENFORCEMENT
+NEVER trust frontend only.
+
+GraphQL resolver:
+
+@permission_required("view_usage_analytics")
+def resolve_usage_analytics():
+
+Frontend hiding ≠ security.
+
+Backend MUST validate.
+
+-----------------------YOU NEED PERMISSION CACHING
+VERY IMPORTANT.
+
+Without caching:
+
+Every request does:
+
+User
+→ UserRole
+→ Role
+→ RolePermission
+→ Permission
+
+This becomes expensive.
+
+BEST PRACTICE
+
+Cache permissions.
+
+Example:
+
+def get_user_permissions(user):
+
+Store:
+
+cache_key = f"user_permissions:{user.id}"
+
+Result:
+
+{
+   "create_item",
+   "record_usage",
+   "manage_users"
+}
+
+Redis cache.
+
+Invalidate when:
+
+role updated
+permission updated
+user role updated
+
+-----------------------YOUR CURRENT USER MODEL HAS A DESIGN ISSUE
+This is important.
+
+You currently have:
+
+tenant = models.ForeignKey(Tenant)
+
+This means:
+
+❌ One user belongs to one tenant only.
+
+But future SaaS systems often need:
+
+accountant managing many restaurants
+regional manager
+consultants
+franchise admins
+BETTER APPROACH
+
+Remove:
+
+tenant = ForeignKey
+
+Create:
+
+TenantUser
+- tenant
+- user
+- status
+
+Then roles become tenant-scoped.
+
+This is MUCH more scalable.
+
+
+-----------------------ITEM ASSIGNMENT IS SMART
+But you should improve it.
+
+Current:
+
+ItemAssignment
+- item
+- user
+
+Better:
+
+ItemAssignment
+- item
+- user
+- assigned_by
+- assigned_at
+- revoked_at
+- is_active
+
+Because audit trails matter.
+
+Restaurants lose money through theft and misuse.
+
+You need historical accountability.
+
+-----------------------INVENTORY HISTORY IS MISSING
+VERY IMPORTANT.
+
+You need immutable movement logs.
+
+Example:
+
+StockMovement
+- item
+- quantity
+- movement_type
+
+# PURCHASE
+# USAGE
+# ADJUSTMENT
+# WASTE
+# TRANSFER
+
+- reference_id
+- created_by
+- tenant
+- created_at
+
+Then stock becomes:
+
+SUM(IN) - SUM(OUT)
+
+instead of mutable value only.
+
+This is enterprise inventory architecture.
+
+-----------------------LOW STOCK ALERTS
+DO NOT check on every request.
+
+Use Celery periodic tasks.
+
+Example:
+
+Every 15 mins:
+
+check_low_stock_task
+
+Logic:
+
+if stock.current_quantity <= item.threshold:
+
+Send:
+
+WhatsApp
+Email
+In-app notification
+
+-----------------------WHATSAPP BEST PRACTICE
+Use:
+
+Twilio WhatsApp API
+OR
+Meta WhatsApp Cloud API
+
+Meta Cloud API is cheaper long-term
+
+----------------------GRAPHQL BEST PRACTICE
+For GraphQL:
+
+DO NOT put business logic in resolvers.
+
+Resolvers should call services.
+
+BAD:
+
+def mutate():
+    stock.quantity -= qty
+
+GOOD:
+
+InventoryService.record_usage(...)
+
+You already started this correctly.
+
+Excellent.
+
+----------------------YOU SHOULD ADD SOFT DELETE
+Instead of deleting:
+
+is_deleted = True
+deleted_at
+
+Especially for:
+
+items
+purchases
+users
+shifts
+
+Restaurants need audit history.
+
+
+----------------------YOUR BIGGEST FUTURE SCALING ISSUE
+N+1 queries in GraphQL.
+
+You MUST use:
+
+select_related()
+prefetch_related()
+
+and ideally:
+
+graphene-django-optimizer
+
+Otherwise dashboard queries will explode.
+
+
+
+
+
+p
+ Problem 1: Composite index duplication
+ Wasted disk space
+ Slightly slower writes
+ No performance gain
+
+slows down INSERT
+slows down UPDATE
+uses disk space
+increases memory usage
+
+Cost vs Benefit
+Factor	Reality
+Read speed gain	small
+Write overhead	ALWAYS present
+Memory usage	increases
+Maintenance	increases
+
+
+You’re paying cost on every write for a query you may not even use.
+
+
+✔ optimized for current reality
+✔ minimal overhead
+✔ scalable (can add indexes later)
+✔ production best practice
+
+Indexes are not free performance—they are a tradeoff.
+
+
+----------------------- ALL MODELS
+ -> Tenant ->   from django.db import models
+from django.conf import settings
+
+
+class Tenant(models.Model):
+    name = models.CharField(max_length=255, db_index=True)
+
+    email = models.EmailField(unique=True)
+
+    phone_number = models.CharField(max_length=20)
+    country_code = models.CharField(max_length=5)
+
+    country = models.CharField(max_length=100)
+
+    physical_address = models.TextField()
+    postal_address = models.TextField()
+    postal_code = models.CharField(max_length=20)
+
+    currency = models.CharField(
+        max_length=3,
+        choices=[
+            ("KES", "Kenyan Shilling"),
+            ("USD", "US Dollar"),
+        ],
+        default="KES"
+    )
+
+    logo_light = models.URLField(blank=True)
+    logo_dark = models.URLField(blank=True)
+
+    timezone = models.CharField(
+        max_length=50,
+        default="Africa/Nairobi"
+    )
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="owned_tenants"
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['owner']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['name', 'owner'],
+                name='unique_tenant_name_per_owner'
+            )
+        ]
+
+    def __str__(self):
+        return self.name ->
+----------------------------------------------------------------------       
+        
+class TenantUser(models.Model):
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('active', 'Active'), ('inactive', 'Inactive')],
+        default='active'
+    )
+
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'tenant'],
+                name='unique_user_tenant'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['tenant', 'user']),
+        ]
+
+    def __str__(self):
+        return f"{self.user} @ {self.tenant}"
+----------------------------------------------------------------------        
+        -> User -> from django.contrib.auth.models import AbstractUser
+from django.db import models
+
+
+class User(AbstractUser):
+    email = models.EmailField(unique=True)
+
+    avatar = models.URLField(blank=True)
+
+    phone_number = models.CharField(max_length=20)
+    address = models.TextField(blank=True)
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE,
+        related_name='users',
+        null=True,
+        blank=True
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=[
+            ('active', 'Active'),
+            ('inactive', 'Inactive'),
+            ('suspended', 'Suspended')
+        ],
+        default='active'
+    )
+
+    can_login = models.BooleanField(default=True)
+
+    is_system = models.BooleanField(default=False)
+    is_email_verified = models.BooleanField(default=False)
+
+    google_id = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant']),
+        ]
+
+    def __str__(self):
+        return self.username
+
+    def delete(self, *args, **kwargs):
+        if self.is_system:
+            raise Exception("System user cannot be deleted")
+        super().delete(*args, **kwargs)
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            old = User.objects.filter(pk=self.pk).first()
+            if old and old.is_system:
+                raise Exception("System user cannot be modified")
+        super().save(*args, **kwargs)  -> Role -> from django.db import models
+
+
+class Role(models.Model):
+    name = models.CharField(max_length=100)
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE,
+        related_name='roles'
+    )
+
+    created_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='created_roles'
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name'],
+                name='unique_role_name_per_tenant'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.tenant.name})"    -> Permission  -> class Permission(models.Model):
+    code = models.CharField(max_length=100, unique=True)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.code  ->  role_permission -> class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+    permission = models.ForeignKey(Permission, on_delete=models.CASCADE)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['role', 'permission'],
+                name='unique_role_permission'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.role} → {self.permission}" ->  UserRole ->  class UserRole(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    role = models.ForeignKey(Role, on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+
+    assigned_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='role_assignments'
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'role'],
+                name='unique_user_role'
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} → {self.role}" ->  Unit ->  class Unit(models.Model):
+
+    class UnitCategory(models.TextChoices):
+        WEIGHT = "WEIGHT", "Weight"
+        VOLUME = "VOLUME", "Volume"
+        COUNT = "COUNT", "Count"
+
+    name = models.CharField(max_length=50)
+    symbol = models.CharField(max_length=10)
+
+    category = models.CharField(
+        max_length=20,
+        choices=UnitCategory.choices
+    )
+
+    conversion_factor = models.FloatField(
+        help_text="Relative to base unit (e.g., g=1, kg=1000)"
+    )
+
+    is_base_unit = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['symbol', 'category'],
+                name='unique_unit_symbol_category'
+            )
+        ]
+        indexes = [
+            models.Index(fields=['category']),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.symbol})"  -> Category ->  from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Category(models.Model):
+    name = models.CharField(max_length=100)
+
+    parent = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+        indexes = [
+            models.Index(fields=['tenant', 'name'], name='cat_tenant_name_idx'),
+            models.Index(fields=['parent', 'tenant'], name='cat_parent_tenant_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'parent'],
+                name='unique_category_hierarchy'
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        parent = self.parent
+        while parent:
+            if parent == self:
+                raise ValidationError("Circular category hierarchy detected")
+            parent = parent.parent   -> Item ->  from django.db import models
+from django.core.exceptions import ValidationError
+
+
+class Item(models.Model):
+    name = models.CharField(max_length=200)
+
+    unit = models.ForeignKey(Unit, on_delete=models.PROTECT)
+
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        null=True
+    )
+
+    tenant = models.ForeignKey(
+        'tenants.Tenant',
+        on_delete=models.CASCADE
+    )
+
+    sku = models.CharField(max_length=50, null=True, blank=True)
+
+    barcode = models.CharField(max_length=100, blank=True)
+
+    is_active = models.BooleanField(default=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'name']),
+            models.Index(fields=['tenant', 'category']),
+            models.Index(fields=['tenant', 'barcode']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'name', 'category'],
+                name='unique_item_per_category'
+            ),
+            models.UniqueConstraint(
+                fields=['tenant', 'sku'],
+                name='unique_sku_per_tenant',
+                condition=models.Q(sku__isnull=False)
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        if self.category and self.category.tenant_id != self.tenant_id:
+            raise ValidationError("Category must belong to same tenant")  -> Stock ->class Stock(models.Model):
+    item = models.OneToOneField(Item, on_delete=models.CASCADE)
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    current_quantity = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    threshold = models.DecimalField(max_digits=10, decimal_places=2)
+
+    last_updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant'], name='stock_tenant_idx'),
+
+            models.Index(fields=['tenant', 'last_updated'], name='stock_tenant_updated_idx'),
+
+            models.Index(
+                fields=['tenant'],
+                name='stock_low_quantity_idx',
+                condition=models.Q(current_quantity__lte=models.F('threshold'))
+            ),
+        ]
+
+    def clean(self):
+        if self.item and self.tenant != self.item.tenant:
+            raise ValidationError("Stock tenant must match item tenant") -> ItemAssignment -> class ItemAssignment(models.Model):
+    item = models.ForeignKey(Item, on_delete=models.CASCADE)
+    user = models.ForeignKey('accounts.User', on_delete=models.CASCADE)
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+
+    assigned_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='assignments_made'
+    )
+
+    is_active = models.BooleanField(default=True)
+
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant', 'user', 'is_active'],
+                name='assign_tenant_user_active_idx'
+            ),
+            models.Index(
+                fields=['tenant', 'item', 'is_active'],
+                name='assign_tenant_item_active_idx'
+            ),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'item', 'user'],
+                name='unique_active_assignment',
+                condition=models.Q(is_active=True)
+            )
+        ]
+
+    def clean(self):
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.user.tenant_id != self.tenant_id:
+            raise ValidationError("User must belong to same tenant") -> Purchase -> class Purchase(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+
+    quantity = models.DecimalField(max_digits=10, decimal_places=2)
+    cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    date = models.DateTimeField()
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    recorded_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+
+    supplier = models.CharField(max_length=255, blank=True, null=True)
+    invoice_number = models.CharField(max_length=100, blank=True, null=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'date'], name='purchase_tenant_date_idx'),
+            models.Index(fields=['tenant', 'item', 'date'], name='purchase_tenant_item_date_idx'),
+        ]
+
+    def clean(self):
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.recorded_by.tenant_id != self.tenant_id:
+            raise ValidationError("User must belong to same tenant") -> Usage -> class Usage(models.Model):
+    item = models.ForeignKey('inventory.Item', on_delete=models.PROTECT)
+
+    quantity_used = models.DecimalField(max_digits=10, decimal_places=2)
+
+    unit_cost = models.DecimalField(max_digits=12, decimal_places=2)
+    total_cost = models.DecimalField(max_digits=12, decimal_places=2)
+
+    shift = models.ForeignKey('shifts.Shift', on_delete=models.PROTECT)
+
+    used_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    used_by = models.ForeignKey('accounts.User', on_delete=models.PROTECT)
+
+    assignment = models.ForeignKey(
+        'inventory.ItemAssignment',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True
+    )
+
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['tenant', 'used_at'], name='usage_tenant_time_idx'),
+
+            models.Index(fields=['tenant', 'item', 'used_at'], name='usage_item_time_idx'),
+
+            models.Index(fields=['shift'], name='usage_shift_idx'),
+        ]
+
+    def clean(self):
+        if self.item.tenant_id != self.tenant_id:
+            raise ValidationError("Item must belong to same tenant")
+
+        if self.used_by.tenant_id != self.tenant_id:
+            raise ValidationError("User must belong to same tenant")
+
+        if self.shift.tenant_id != self.tenant_id:
+            raise ValidationError("Shift must belong to same tenant") -> Shift ->  from django.db import models
+from django.core.exceptions import ValidationError
+from django.utils import timezone
+
+
+class Shift(models.Model):
+    opened_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.PROTECT,
+        related_name='shifts_opened'
+    )
+
+    closed_by = models.ForeignKey(
+        'accounts.User',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='shifts_closed'
+    )
+
+    opened_at = models.DateTimeField(auto_now_add=True)
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    status = models.CharField(
+        max_length=20,
+        choices=[('open', 'Open'), ('closed', 'Closed')],
+        default='open'
+    )
+
+    tenant = models.ForeignKey('tenants.Tenant', on_delete=models.CASCADE)
+
+    notes = models.TextField(blank=True)
+
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=['tenant'],
+                name='shift_open_per_tenant_idx',
+                condition=models.Q(status='open')
+            ),
+            models.Index(fields=['tenant', 'opened_at'], name='shift_tenant_date_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant'],
+                name='one_open_shift_per_tenant',
+                condition=models.Q(status='open')
+            )
+        ]
+
+    def clean(self):
+        if self.opened_by and self.opened_by.tenant_id != self.tenant_id:
+            raise ValidationError("Opened_by must belong to same tenant")
+
+        if self.closed_by and self.closed_by.tenant_id != self.tenant_id:
+            raise ValidationError("Closed_by must belong to same tenant")
+
+    def close(self, user):
+        if self.status == 'closed':
+            raise Exception("Shift already closed")
+
+        self.status = 'closed'
+        self.closed_by = user
+        self.closed_at = timezone.now()
+        self.save()
+
+    def __str__(self):
+        return f"{self.tenant.name} - {self.status}"
+
+----------------------------------------------------------
+
+
+
+
+i have been given my first official work project with a timeline of 1 month the project is creating (a restaurant inventory system which tracks expenses and usages of those expences (like for example the owner purchased 20lts of cooking oil the owner want to track how the ccoking oil is being used and gets a notification when the oil is almost finished so he can buy a new item this is the basic idea of the system but it will capture all bought items and usage ))  -> i have created my project using cookie cutter-django as the backend  using GraphQL, Python/Django, PostgreSQL,Asynchronous Processing it wil be a RBAC(Role based access control)  meaning No pre-defined roles, Roles are created dynamically by owner , A role = a set of permissions (checkboxes in UI) me as a developer i create the perssions inside the system -> (Define permissions (backend)
+
+Example list:
+
+create_item
+view_item
+record_usage
+create_purchase
+open_shift
+close_shift
+manage_users
+manage_roles
+Step 2: Owner creates role (frontend)
+
+UI:
+
+[✓] record_usage
+[✓] view_item
+[ ] manage_users
+Step 3: Assign role to user
+User → Role → Permissions) -> it will be a multi tenant system -> this is their stracture and model  -> tenants/
+├── models.py
+├── services/
+│   ├── tenant_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── admin.py
+
+
+apps/tenants
+
+Tenant
+- name
+- email
+- phone_number
+- country_code
+- country
+- physical_address
+- postal_address
+- postal_code
+- currency
+- logo_light
+- logo_dark
+- timezone
+- owner
+- is_active
+- created_at
+-> accounts/
+├── models/
+│   ├── user.py
+|   ├── tenat_user.py
+│   ├── role.py
+│   ├── permission.py
+│   ├── user_role.py
+│   ├── role_permission.py
+│
+├── services/
+│   ├── user_service.py
+│   ├── role_service.py
+│
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+│
+├── utils/
+│   ├── auth.py
+├── admin.py
+
+
+
+User
+- username
+- email
+- password
+- first_name
+- last_name
+- avatar
+- phone_number
+- address
+- tenant
+- status
+- can_login
+- is_system
+- is_email_verified
+- google_id
+- created_at
+
+Role
+- name
+- tenant
+- created_by
+
+Permission
+- code
+- name
+
+RolePermission
+- role
+- permission
+
+
+UserRole
+- user
+- role
+-> inventory/
+├── models/
+│   ├── item.py
+│   ├── category.py
+│   ├── stock.py
+│   ├── assignment.py
+│   ├── unit.py            # 🔥 NEW
+│
+├── services/
+│   ├── inventory_service.py
+│   ├── stock_service.py
+│
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+│
+├── utils/
+│   ├── calculations.py
+├── admin.py
+
+
+Unit
+- name        # Kilogram
+- symbol      # kg
+- category    # WEIGHT / VOLUME / COUNT
+
+Category
+- name
+- parent
+- tenant
+
+Item
+- name
+- unit (FK)
+- threshold
+- category
+- tenant
+
+Stock
+- item
+- current_quantity
+
+ItemAssignment
+- item
+- user
+- tenant
+-> purchases/
+├── models.py
+├── services/
+│   ├── purchase_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── signals.py
+├── admin.py
+
+Purchase
+- item
+- quantity
+- cost
+- date
+- tenant ->  usage/
+├── models.py
+├── services/
+│   ├── usage_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── signals.py
+├── admin.py
+
+
+Usage
+- item
+- quantity_used
+- shift
+- date
+- tenant -> shifts/
+├── models.py
+├── services/
+│   ├── shift_service.py
+│   ├── report_service.py
+├── schema/
+│   ├── queries.py
+│   ├── mutations.py
+├── admin.py
+
+
+
+Shift
+- opened_by
+- closed_by
+- opened_at
+- closed_at
+- status
+- tenant -> notifications/
+├── tasks.py               # Celery tasks
+├── services/
+│   ├── email_service.py
+│   ├── whatsapp_service.py
+├── utils/
+│   ├── formatters.py
+├── apps.py ->
+
+
+--------------------------------------------------------------notifications
+
+notifications/
+├── tasks.py               # Celery tasks
+├── services/
+│   ├── email_service.py
+│   ├── whatsapp_service.py
+├── utils/
+│   ├── formatters.py
+├── apps.py
+
+
+Am in the mode creation stage of the apps 
+
+
+Registration will be like this -> Owner (creates a business)
+First user in the system for a tenant
+Has full control
+Creates the restaurant
+2️⃣ Employees (staff)
+Created by owner
+Assigned roles
+Join an existing tenant
+✅ Best Flow (Production Pattern)
+🔥 FLOW 1: Owner Registration (Primary flow)
+
+This is the most important one.
+
+Step-by-step:
+User signs up → verifies email → creates business → becomes owner
+✅ GraphQL Mutation Design
+mutation RegisterOwner {
+  registerOwner(
+    username: "john"
+    email: "john@email.com"
+    password: "secure123"
+    businessName: "John's Kitchen"
+    phoneNumber: "0712345678"
+    country: "Kenya"
+  ) {
+    user {
+      id
+      username
+    }
+    tenant {
+      id
+      name
+    }
+  }
+}
+🔥 What happens in backend
+def register_owner(data):
+    # 1. Create user (NO tenant yet)
+    user = User.objects.create_user(
+        username=data.username,
+        email=data.email,
+        password=data.password,
+        is_email_verified=False
+    )
+
+    # 2. Send verification email
+    send_verification_email(user)
+
+    return user
+After email verification:
+def create_business(user, data):
+    tenant = Tenant.objects.create(
+        name=data.business_name,
+        owner=user,
+        email=user.email,
+        phone_number=data.phone_number,
+        country=data.country
+    )
+
+    # 🔥 LINK USER TO TENANT
+    user.tenant = tenant
+    user.is_email_verified = True
+    user.save()
+
+    # 🔥 Create OWNER ROLE automatically
+    owner_role = Role.objects.create(
+        name="Owner",
+        tenant=tenant,
+        created_by=user
+    )
+
+    # 🔥 Assign ALL permissions to owner role
+    assign_all_permissions(owner_role)
+
+    # 🔥 Assign role to user
+    UserRole.objects.create(user=user, role=owner_role)
+🔥 FLOW 2: Employee Creation (NO SELF-REGISTER)
+
+👉 Employees should NOT register themselve
+wner creates employee:
+
+mutation CreateEmployee {
+  createEmployee(
+    username: "chef1"
+    email: "chef@email.com"
+    roleId: "chef-role-id"
+  )
+}
+Backend:
+def create_employee(owner, data):
+    check_permission(owner, "manage_users")
+
+    user = User.objects.create_user(
+        username=data.username,
+        email=data.email,
+        tenant=owner.tenant,
+        is_email_verified=False
+    )
+
+    assign_role(user, data.role)
+
+    send_invitation_email(user)
+🔥 FLOW 3: Employee Activation
+
+Employee receives email:
+
+"Set your password"
+
+Then:
+
+→ sets password  
+→ logs in  

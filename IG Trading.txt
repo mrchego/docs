@@ -1,0 +1,183 @@
+IG Trading
+
+EUR/USD
+EUR is the base
+USD is the quote
+if  1euro = 1.38 dollars means 1euro is worth ->1.38dollars
+you will buy this pair if you thought the base currency would streghthen against the quote currency -> known as going long
+alternetively you would sell if you thought the base currency will weaken against the quote currency -> known as going short 
+the buy and sell diffrence is called the spread
+forex trading are affected by this factors -> interest rate ->inflation ->goverment policy -> empoyment figures -> and demand for import and export
+
+GOOGLE
+Effective trading strategies based on your research
+Based on your research, here are some of the most effective strategies that utilize the fundamental factors you've identified:
+1. News trading strategy
+This strategy focuses on trading around major economic news events.
+How it works: You monitor the economic calendar for high-impact releases for either the U.S. or the Eurozone. Before the news is released, you can assess the market consensus and plan a trade to capitalize on the expected volatility.
+Example: If you anticipate a hawkish (pro-rate hike) announcement from the Fed, you might expect the USD to strengthen. You could place a sell order on EUR/USD in anticipation of the pair falling after the announcement.
+Pros and cons: Offers high-profit potential in a short amount of time but carries high risk due to extreme volatility and potential for "whipsaws" (rapid price reversals). 
+2. Carry trade strategy
+This long-term strategy involves profiting from interest rate differentials. 
+How it works: The EUR has historically had lower interest rates than other currencies. A carry trade would typically involve borrowing in a low-interest currency and buying a higher-interest one, but the strategy is reversed in the EUR/USD pair. In a carry trade, you would sell the EUR/USD if the interest rate differential is favorable to the U.S. dollar, essentially borrowing EUR at a low rate and holding USD at a higher rate.
+Pros and cons: Can generate consistent interest payments over time, but it is sensitive to shifts in interest rate expectations and requires a stable or trending market. 
+3. Position trading strategy
+This is a long-term approach focused on capturing major trends based on fundamental analysis.
+How it works: Instead of focusing on short-term news, a position trader would analyze the long-term economic outlook for the U.S. and Eurozone. For instance, if you expect sustained economic weakness in the Eurozone and strength in the U.S., you might hold a short position on the EUR/USD for weeks or months, ignoring daily fluctuations.
+Pros and cons: Less time-consuming than short-term trading and can yield large profits from major economic shifts. However, it requires significant discipline to ride out periods of unfavorable price action. 
+Final advice
+The most effective strategy is one that aligns with your personality, risk tolerance, and time commitment.
+Start with a demo account: Before committing real money, test these strategies in a risk-free environment.
+Prioritize risk management: No matter the strategy, always use stop-loss orders to limit potential losses.
+Stay informed: Continue to monitor economic developments, central bank policies, and other geopolitical events. 
+By combining your foundational knowledge with a deeper understanding of these factors and strategies, you can begin to develop a robust trading plan for the EUR/USD.
+
+
+selling
+
+
+🪙 Everyday example
+
+Imagine:
+
+You sell your phone for $1,380.
+
+A month later, the same phone’s price drops to $1,250.
+
+You buy the phone back.
+
+You just made $130 because you sold high and bought back low — same idea in forex.
+
+In Simple Words:
+
+When you sell a currency pair and the price goes down,
+it means the first currency (Euro) got weaker.
+You make money because you sold it when it was expensive
+and bought it back when it was cheaper.
+
+
+buying
+
+💬 4. Everyday example
+
+It’s like buying something low and selling it high later.
+
+You buy gold when it’s cheap ($1,250)
+
+You sell it when it becomes expensive ($1,380)
+
+You make a profit
+
+In forex, it’s the same idea — but instead of gold, you’re trading currencies.
+
+
+
+⚖️ Quick Comparison
+Direction	What You Think	        What You Do	         Profit If...
+Buy (Long)	Euro gets stronger	Buy low, sell high	EUR/USD price goes up
+Sell (Short)	Euro gets weaker	Sell high, buy low	EUR/USD price goes down
+
+
+
+💬 What’s a Pip?
+
+A pip means “a tiny movement in the price” of a currency pair.
+It’s the smallest unit by which a currency pair’s price changes.
+
+Think of it like:
+
+“A pip is to forex what a cent is to a dollar.”
+
+💬 In Simple Words:
+
+A pip is like a small step that the currency price takes.
+It’s how traders count movement — like steps on a ruler.
+The more pips in your direction → the more profit you make.
+💬 What Are We Trying to Do?
+
+You want to know:
+👉 “How much money is 1 pip worth for my trade?”
+
+That’s what we call the pip value.
+
+🧩 Step 1: Remember this golden shortcut
+
+For most pairs like EUR/USD, GBP/USD, etc.:
+
+Lot Size	Pip Value
+Standard Lot (100,000 units)	$10 per pip
+Mini Lot (10,000 units)	$1 per pip
+Micro Lot (1,000 units)	$0.10 per pip
+
+That’s it! ✅
+That’s your quick “cheat table” for everyday use.
+
+🧮 Step 2: The super-easy formula (for any pair)
+
+If you ever forget, just use this:
+
+Pip Value = (One Pip ÷ Exchange Rate) × Trade Size
+
+Now let’s break that down:
+
+One Pip = 0.0001 (for most pairs)
+
+Exchange Rate = the current price of the pair
+
+Trade Size = how much you’re trading (e.g., 10,000 for a mini lot)
+
+Example:
+
+You’re trading EUR/USD = 1.2500
+You’re using 1 mini lot = 10,000 units
+
+👉 Pip Value = (0.0001 ÷ 1.2500) × 10,000
+👉 Pip Value = 0.00008 × 10,000 = $0.80
+
+So each pip is worth about 80 cents — very close to $1.
+
+✅ Easy rule still works.
+
+🧠 Step 3: Remember these quick facts
+Pair Type	1 Pip Equals	Example
+Most pairs (EUR/USD)	0.0001	From 1.2500 → 1.2501
+Yen pairs (USD/JPY)	0.01	From 148.00 → 148.01
+
+And:
+
+Bigger trade = more money per pip
+
+Smaller trade = less money per pip
+
+🪙 Step 4: Real-life example
+
+Let’s say you open a buy trade on EUR/USD:
+
+You buy at 1.2500
+
+Price rises to 1.2520
+
+That’s 20 pips gain
+
+If you used a mini lot (10,000):
+
+20 pips × $1 per pip = $20 profit
+
+If you used a micro lot (1,000):
+
+20 pips × $0.10 per pip = $2 profit
+
+If you used a standard lot (100,000):
+
+20 pips × $10 per pip = $200 profit
+
+
+
+How to trade the news 
+identify important events -> using economic calender
+know market exepectations -> use what happened in the past to inform your future
+check related new and events
+create a strategy know what level to buy or sell
+learn when to fade the news
+
+https://www.ig.com/en/ig-academy/introducing-the-financial-markets/trading-forex

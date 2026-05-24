@@ -1,0 +1,1223 @@
+backend accounts  ->  model.py -> from django.contrib.auth.models import AbstractUser
+from django.db import models
+from typing import TypeVar
+from django.contrib.auth.models import UserManager
+from django.core.exceptions import ValidationError
+from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone
+from datetime import timedelta
+import random
+
+
+UserType = TypeVar("UserType", bound="CustomUser")
+
+
+class CustomUserManager(UserManager[UserType]):
+    def create_user(self, username, email, password=None, **extra_fields) -> UserType:
+        if not email:
+            raise ValueError("Email is required")
+
+        email = self.normalize_email(email)
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(
+        self, username, email, password=None, **extra_fields
+    ) -> UserType:
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("is_active", True)
+        return self.create_user(username, email, password, **extra_fields)
+
+
+class CustomUser(AbstractUser):
+    email = models.EmailField(unique=True)
+    name = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+    avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
+    is_developer = models.BooleanField(default=False)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+    failed_login_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    def delete(self, *args, **kwargs):
+        if self.is_developer or self.email == getattr(
+            settings, "DEVELOPER_EMAIL", None
+        ):
+            raise ValidationError("Cannot delete the protected developer account.")
+        super().delete(*args, **kwargs)
+
+    def save(self, *args, **kwargs):
+        # Prevent modification of developer account by normal users
+        if self.pk:  # existing user
+            orig = CustomUser.objects.filter(pk=self.pk).first()
+            if orig and orig.is_developer:
+                self.is_superuser = True
+                self.is_staff = True
+                self.is_active = True
+                self.is_developer = True
+        super().save(*args, **kwargs)
+
+    objects: CustomUserManager["CustomUser"] = CustomUserManager()
+
+    USERNAME_FIELD = "username"
+    REQUIRED_FIELDS = ["email"]
+
+    class Meta:
+        db_table = "users"
+
+    # --- Moved here ---
+    def has_permission_to(self, perm: str, organization) -> bool:
+        # Superusers always pass (system / developer accounts)
+        if self.is_superuser:
+            return True
+
+        # Validate permission format: "app_label.codename"
+        try:
+            app_label, codename = perm.split(".", 1)
+        except ValueError:
+            return False
+
+        # Get active membership for this organization
+        try:
+            membership = self.organization_memberships.get(  # type: ignore
+                organization=organization,
+                is_active=True,
+            )
+        except ObjectDoesNotExist:
+            return False
+
+        # Membership exists but no role assigned
+        if membership.role is None:
+            return False
+
+        # Check permission through role
+        return membership.role.permissions.filter(
+            codename=codename,
+            content_type__app_label=app_label,
+        ).exists()
+
+    def get_role(self, organization):
+        membership = (
+            self.organization_memberships.filter(  # type: ignore
+                organization=organization,
+                is_active=True,
+            )
+            .select_related("role")
+            .first()
+        )
+        return membership.role if membership else None
+
+
+# =========================
+# OAuth Providers
+# =========================
+class OAuthProvider(models.Model):
+    PROVIDER_CHOICES = [("google", "Google")]
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="oauth_account"
+    )
+    provider = models.CharField(max_length=50, choices=PROVIDER_CHOICES)
+    provider_user_id = models.CharField(max_length=255)
+    access_token = models.TextField()
+    refresh_token = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    last_synced = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("provider", "provider_user_id")
+
+    def __str__(self):
+        return f"{self.user.username} ({self.provider})"
+
+
+# =========================
+# Password Reset
+# =========================
+def default_expiry():
+    return timezone.now() + timedelta(hours=1)
+
+
+class PasswordReset(models.Model):
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="password_resets"
+    )
+    token_hash = models.CharField(max_length=65, unique=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_used = models.BooleanField(default=False)
+    expires_at = models.DateTimeField(default=default_expiry)
+
+    class Meta:
+        indexes = [models.Index(fields=["token_hash", "user"])]
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.expires_at
+
+    def __str__(self):
+        return f"Reset for {self.user.email}"
+
+
+def email_verification_expiry():
+    return timezone.now() + timedelta(minutes=10)
+
+
+def generate_otp():
+    return f"{random.randint(100000, 999999)}"
+
+
+class EmailVerification(models.Model):
+    PURPOSES = (
+        ("verify_email", "Verify Email"),
+        ("reset_password", "Reset Password"),
+        ("forgot_username", "Forgot Username"),
+        ("reset_username", "Reset Username"),
+    )
+    user = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="email_verifications",
+    )
+    code = models.CharField(max_length=6)
+    purpose = models.CharField(max_length=20, choices=PURPOSES) 
+    is_used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(default=email_verification_expiry)
+    resend_after = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "code"]),
+            models.Index(fields=["user", "is_used"]),
+        ]
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.expires_at
+-> permissions.py ->  # accounts/permissions.py
+from django.http import HttpRequest
+from accounts.models import CustomUser
+from ninja_extra import permissions
+from ninja_extra.exceptions import PermissionDenied
+from typing import Optional
+
+
+class HasOrgPermission(permissions.BasePermission):
+    """Check if user has specific permission for the current organization"""
+    
+    def __init__(self, perm: str):
+        self.perm = perm
+    
+    def has_permission(self, request: HttpRequest, controller) -> bool:
+        # Check authentication
+        if not request.user.is_authenticated:
+            return False
+        
+        # Cast to CustomUser
+        user = request.user
+        if not isinstance(user, CustomUser):
+            return False
+        
+        # Get organization from request (set by middleware)
+        org = getattr(request, 'organization', None)
+        
+        # If no organization in request, try to get from user
+        if not org:
+            membership = user.organization_memberships.filter( # type: ignore
+                is_active=True
+            ).select_related('organization').first()
+            if membership:
+                org = membership.organization
+                request.organization = org  # type: ignore # Set it for future use
+        
+        if not org:
+            return False
+        
+        # Superuser/developer always has access
+        if user.is_superuser or user.is_developer:
+            return True
+        
+        # Check permission
+        return user.has_permission_to(self.perm, org)
+
+
+class IsOrganizationMember(permissions.BasePermission):
+    """Simple check if user is a member of the organization"""
+    
+    def has_permission(self, request: HttpRequest, controller) -> bool:
+        if not request.user.is_authenticated:
+            return False
+        
+        user = request.user
+        if not isinstance(user, CustomUser):
+            return False
+        
+        org = getattr(request, 'organization', None)
+        if not org:
+            # Try to get from user's memberships
+            return user.organization_memberships.filter(is_active=True).exists() # type: ignore
+        
+        return user.organization_memberships.filter( # type: ignore
+            organization=org, 
+            is_active=True
+        ).exists()
+
+
+class HasAnyOrgPermission(permissions.BasePermission):
+    """Check if user has any of the given permissions"""
+    
+    def __init__(self, *perms: str):
+        self.perms = perms
+    
+    def has_permission(self, request: HttpRequest, controller) -> bool:
+        if not request.user.is_authenticated:
+            return False
+        
+        user = request.user
+        if not isinstance(user, CustomUser):
+            return False
+        
+        org = getattr(request, 'organization', None)
+        if not org:
+            return False
+        
+        if user.is_superuser or user.is_developer:
+            return True
+        
+        return any(user.has_permission_to(perm, org) for perm in self.perms)
+
+
+class IsOwnerOrHasPermission(permissions.BasePermission):
+    """Check if user is owner of object OR has specific permission"""
+    
+    def __init__(self, model_class, permission: str, owner_field: str = "created_by"):
+        self.model_class = model_class
+        self.permission = permission
+        self.owner_field = owner_field
+    
+    def has_permission(self, request: HttpRequest, controller) -> bool:
+        if not request.user.is_authenticated:
+            return False
+        
+        user = request.user
+        org = getattr(request, 'organization', None)
+        
+        if not org:
+            return False
+        
+        # Check permission first
+        if user.has_permission_to(self.permission, org): # type: ignore
+            return True
+        
+        # Check ownership for specific object
+        # Get object ID from URL parameters
+        object_id = controller.get_kwargs().get('id') # type: ignore
+        if object_id:
+            try:
+                obj = self.model_class.objects.get(id=object_id, organization=org)
+                owner = getattr(obj, self.owner_field)
+                return owner == user
+            except self.model_class.DoesNotExist:
+                return False
+        
+        return False -> services.py ->  # accounts/services.py
+from typing import Optional
+from datetime import timedelta
+from django.db import transaction
+from django.utils import timezone
+from django.core.mail import send_mail
+from django.conf import settings
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+from accounts.models import (
+    CustomUser,
+    EmailVerification,
+    OAuthProvider,
+    generate_otp,
+)
+from accounts.utils import generate_unique_username, validate_real_email
+from organizations.services import create_organization_for_owner
+from django.core.exceptions import ValidationError
+from ninja.errors import HttpError
+
+
+@transaction.atomic
+def register_user_with_organization(
+    *,
+    username: str,
+    email: str,
+    password: str,
+    organization_name: Optional[str] = None,
+    name: Optional[str] = None,
+    phone: Optional[str] = None,
+    address: Optional[str] = None,
+) -> dict:
+    validate_real_email(email)
+
+    if CustomUser.objects.filter(email=email).exists():
+        raise ValueError("Email already in use")
+
+    if CustomUser.objects.filter(username=username).exists():
+        raise ValueError("Username already in use")
+
+    user = CustomUser.objects.create_user(
+        username=username,
+        email=email,
+        password=password,
+        name=name or username,
+        phone=phone,
+        address=address,
+        is_active=False,
+    )
+
+    organization = create_organization_for_owner(
+        user=user,
+        org_name=(organization_name or f"{username}'s Organization").strip(),
+    )
+
+    # Remove old unused OTPs
+    EmailVerification.objects.filter(user=user, is_used=False).delete()
+
+    verification = EmailVerification.objects.create(
+        user=user,
+        code=generate_otp(),
+        purpose="verify_email",
+        resend_after=timezone.now() + timedelta(minutes=2),
+    )
+
+    send_mail(
+        subject="Your verification code",
+        message=f"Your verification code is: {verification.code}",
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+
+    return {
+        "user": user,
+        "organization": organization,
+        "role": "owner",
+    }
+
+
+def resend_otp(user: CustomUser) -> None:
+    if user.is_active:
+        return
+    cooldown = timedelta(minutes=2)
+
+    last = (
+        EmailVerification.objects.filter(user=user, is_used=False)
+        .order_by("-created_at")
+        .first()
+    )
+
+    #  Cooldown check
+    if last and last.resend_after and last.resend_after > timezone.now():
+        return
+
+    EmailVerification.objects.filter(user=user, is_used=False).delete()
+
+    verification = EmailVerification.objects.create(
+        user=user,
+        code=generate_otp(),
+        resend_after=timezone.now() + cooldown,
+    )
+
+    send_mail(
+        subject="Your verification code",
+        message=f"Your verification code is: {verification.code}",
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+
+
+def login_with_google(*, google_token: str) -> CustomUser:
+    try:
+        idinfo = id_token.verify_oauth2_token(
+            google_token,
+            google_requests.Request(),
+            settings.GOOGLE_CLIENT_ID,
+        )
+    except ValueError:
+        raise HttpError(401, "Invalid Google token")
+
+    email = idinfo.get("email")
+    name = idinfo.get("name", "")
+    google_user_id = idinfo.get("sub")
+
+    if not email:
+        raise HttpError(400, "Google account has no email")
+
+    try:
+        validate_real_email(email)
+    except ValidationError:
+        raise HttpError(400, "Temporary or invalid email addresses are not allowed")
+
+    #  Check if OAuth account already exists
+    oauth = (
+        OAuthProvider.objects.filter(
+            provider="google",
+            provider_user_id=google_user_id,
+        )
+        .select_related("user")
+        .first()
+    )
+
+    if oauth:
+        return oauth.user
+
+    #  User exists by email?
+    user = CustomUser.objects.filter(email=email).first()
+
+    if not user:
+        # Create user (email is verified by Google)
+        base_username = email.split("@")[0]
+        username = generate_unique_username(base_username)
+
+        user = CustomUser.objects.create_user(
+            username=username,
+            email=email,
+            password=None,
+            name=name or username,
+            is_active=True,
+        )
+
+        # Create organization
+        create_organization_for_owner(
+            user=user,
+            org_name=f"{user.name}'s Organization",
+        )
+
+    #  Create OAuth record
+    OAuthProvider.objects.create(
+        user=user,
+        provider="google",
+        provider_user_id=google_user_id,
+        access_token=google_token,
+    )
+
+    return user
+
+
+# -------------------------------------------
+# SEND OTP FOR PASSWORD RESET
+# -------------------------------------------
+def forgot_password(email: str):
+    user = CustomUser.objects.filter(email=email).first()
+    if not user:
+        raise HttpError(404, "No user found with this email")
+
+    EmailVerification.objects.filter(user=user, purpose="reset_password", is_used=False).delete()
+
+    otp = EmailVerification.objects.create(
+        user=user,
+        code=generate_otp(),
+        purpose="reset_password",
+        resend_after=timezone.now() + timedelta(minutes=2),
+    )
+
+    send_mail(
+        "Reset Your Password",
+        f"Use this code to reset your password: {otp.code}",
+        settings.DEFAULT_FROM_EMAIL,
+        [email],
+    )
+    return {"detail": "OTP sent to email"}
+
+
+# -------------------------------------------
+# RESET PASSWORD WITH OTP
+# -------------------------------------------
+@transaction.atomic
+def reset_password(email: str, code: str, new_password: str):
+    record = EmailVerification.objects.filter(
+        user__email=email, code=code, purpose="reset_password", is_used=False
+    ).first()
+
+    if not record:
+        raise HttpError(400, "Invalid or incorrect code")
+    if record.is_expired:
+        record.is_used = True
+        record.save()
+        raise HttpError(400, "OTP expired")
+
+    user = record.user
+    user.set_password(new_password)
+    user.failed_login_attempts = 0
+    user.locked_until = None
+    user.save()
+
+    record.is_used = True
+    record.save()
+
+    return {"detail": "Password reset successfully"}
+
+
+# -------------------------------------------
+# FORGOT USERNAME (send username via OTP)
+# -------------------------------------------
+def forgot_username(email: str):
+    user = CustomUser.objects.filter(email=email).first()
+    if not user:
+        raise HttpError(404, "Email not found")
+
+    EmailVerification.objects.filter(user=user, purpose="forgot_username", is_used=False).delete()
+
+    otp = EmailVerification.objects.create(
+        user=user,
+        code=generate_otp(),
+        purpose="forgot_username",
+    )
+
+    send_mail(
+        "Your Username Recovery",
+        f"Your OTP is: {otp.code}",
+        settings.DEFAULT_FROM_EMAIL,
+        [email],
+    )
+
+    return {"detail": "OTP sent. Use it to confirm identity."}
+
+
+# -------------------------------------------
+# RESET USERNAME WITH OTP
+# -------------------------------------------
+@transaction.atomic
+def reset_username(email: str, code: str, new_username: str):
+    if CustomUser.objects.filter(username=new_username).exists():
+        raise HttpError(400, "Username already taken")
+
+    record = EmailVerification.objects.filter(
+        user__email=email, code=code, purpose="forgot_username", is_used=False
+    ).first()
+
+    if not record:
+        raise HttpError(400, "Invalid or incorrect code")
+    if record.is_expired:
+        record.is_used = True
+        record.save()
+        raise HttpError(400, "OTP expired")
+
+    user = record.user
+    user.username = new_username
+    user.save()
+
+    record.is_used = True
+    record.save()
+
+    return {"detail": "Username changed successfully"} -> organizations -> model.py -> from django.db import models
+from django.utils.text import slugify
+
+from roles.models import Role
+
+
+class Organization(models.Model):
+    # --- Basic Info ---
+    name = models.CharField(max_length=255, unique=True)
+    slug = models.SlugField(unique=True, blank=True)  # auto-generated
+    company_tagline = models.CharField(max_length=255, blank=True, null=True)
+    email = models.EmailField(blank=True, null=True)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+
+    # --- Prefixes ---
+    client_prefix = models.CharField(max_length=20, default="AC")
+    supplier_prefix = models.CharField(max_length=20, default="AS")
+    employee_prefix = models.CharField(max_length=20, default="AE")
+    product_category_prefix = models.CharField(max_length=20, default="APC")
+    product_sub_category_prefix = models.CharField(max_length=20, default="APS")
+    product_prefix = models.CharField(max_length=20, default="AP")
+    expense_category_prefix = models.CharField(max_length=20, default="AEC")
+    expense_sub_category_prefix = models.CharField(max_length=20, default="AES")
+    purchase_prefix = models.CharField(max_length=20, default="APP")
+    purchase_return_prefix = models.CharField(max_length=20, default="APR")
+    quotation_prefix = models.CharField(max_length=20, default="APQ")
+    invoice_prefix = models.CharField(max_length=20, default="AI")
+    invoice_return_prefix = models.CharField(max_length=20, default="AIR")
+    adjustment_prefix = models.CharField(max_length=20, default="AIA")
+
+    # --- Defaults ---
+    default_currency = models.CharField(max_length=10, default="KSH")
+    default_language = models.CharField(max_length=10, default="en")
+    default_client_slug = models.CharField(max_length=255, default="walking-customer")
+    default_account_slug = models.CharField(max_length=255, default="cash")
+    default_vat_rate_slug = models.CharField(max_length=255, default="vat-0")
+    # --- Branding ---
+    logo = models.ImageField(upload_to="organization_logos/", blank=True, null=True)
+    black_logo = models.ImageField(
+        upload_to="organization_logos/", blank=True, null=True
+    )
+
+    # --- System Info ---
+    created_by = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organizations_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Organization"
+        verbose_name_plural = "Organizations"
+        permissions = [
+            ("can_view_organization", "Can view organization"),
+            ("can_update_organization", "Can update organization"),
+            ("can_update_organization_logo", "Can update organization logo"),
+            ("can_update_organization_settings", "Can update organization settings"),
+            ("can_export_organization", "Can export organization"),
+            ("can_print_organization", "Can print organization"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        """Auto-generate slug if not provided."""
+        if not self.slug:
+            base = slugify(self.name)
+            slug = base
+            counter = 1
+            while Organization.objects.filter(slug=slug).exists():
+                slug = f"{base}-{counter}"
+                counter += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+
+class OrganizationUser(models.Model):
+    """User membership in an organization with a role."""
+
+    user = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="organization_memberships",
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="members"
+    )
+    role = models.ForeignKey(
+        Role, on_delete=models.SET_NULL, null=True, blank=True, related_name="members"
+    )
+    is_active = models.BooleanField(default=True)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user", "organization")
+        verbose_name = "Organization User"
+        verbose_name_plural = "Organization Users"
+
+    def __str__(self):
+        return f"{self.user.name} @ {self.organization.name}" ->  setup_permissions.py ->  # management/commands/setup_permissions.py
+from django.core.management.base import BaseCommand
+from django.contrib.auth.models import Permission
+from organizations.models import Organization
+from django.contrib.contenttypes.models import ContentType
+
+
+class Command(BaseCommand):
+    help = 'Setup initial permissions and roles'
+    
+    def handle(self, *args, **options):
+        # Ensure permissions are created
+        org_ct = ContentType.objects.get_for_model(Organization)
+        
+        # Create all permissions defined in Meta
+        permissions = [
+            ("can_view_organization", "Can view organization"),
+            ("can_update_organization", "Can update organization"),
+            ("can_update_organization_logo", "Can update organization logo"),
+            ("can_update_organization_settings", "Can update organization settings"),
+            ("can_export_organization", "Can export organization"),
+            ("can_print_organization", "Can print organization"),
+        ]
+        
+        for codename, name in permissions:
+            Permission.objects.get_or_create(
+                codename=codename,
+                name=name,
+                content_type=org_ct
+            )
+        
+        self.stdout.write(self.style.SUCCESS('Permissions setup completed!')) -> services.py ->  # organizations/services.py
+
+from django.db import transaction
+from django.contrib.auth.models import Permission
+from organizations.models import Organization, OrganizationUser
+from roles.models import Role
+from accounts.models import CustomUser
+from django.contrib.contenttypes.models import ContentType
+
+
+@transaction.atomic
+def create_organization_for_owner(
+    *,
+    user: CustomUser,
+    org_name: str,
+) -> Organization:
+    """
+    Creates:
+    - Organization
+    - Owner role (if not exists)
+    - Membership linking user as owner
+    """
+
+    # Create organization
+    organization = Organization.objects.create(
+        name=org_name,
+        created_by=user,
+        is_active=True,
+    )
+
+    # Create OWNER role
+    owner_role, created = Role.objects.get_or_create(
+        organization=organization,
+        slug="owner",
+        defaults={
+            "name": "Owner",
+            "is_system": True,
+        },
+    )
+
+    #  Assign ALL permissions to owner
+    if created:
+        org_ct = ContentType.objects.get(
+            app_label="organizations",
+            model="organization",
+        )
+        owner_role.permissions.set(
+            Permission.objects.filter(content_type=org_ct)
+        )
+
+    # Create membership
+    OrganizationUser.objects.create(
+        user=user,
+        organization=organization,
+        role=owner_role,
+        is_active=True,
+    )
+
+    return organization -> api.py ->  # organizations/api.py
+from ninja_extra import api_controller, http_get, http_put, http_post
+from ninja_extra.permissions import IsAuthenticated
+from ninja import File
+from ninja.files import UploadedFile
+from ninja.errors import HttpError
+
+from .schemas import (
+    OrganizationOutSchema,
+    OrganizationUpdateSchema,
+    OrganizationBulkExportSchema,
+    BulkOrganizationPrintSchema,
+)
+from accounts.permissions import HasOrgPermission, IsOrganizationMember
+import helpers
+
+ALLOWED_EXTENSIONS = ["jpg", "jpeg", "png"]
+MAX_LOGO_SIZE = 2 * 1024 * 1024  # 2MB
+
+
+@api_controller("/organizations", tags=["Organizations"])
+class OrganizationController:
+    
+    # ==================== GET ORGANIZATION ====================
+    @http_get(
+        "/me",
+        response=OrganizationOutSchema,
+        auth=helpers.api_auth_user_required,
+        permissions=[
+            IsAuthenticated(),
+            IsOrganizationMember(),
+            HasOrgPermission("organizations.can_view_organization"),
+        ]
+    )
+    def get_organization(self, request):
+        """Get current user's organization with proper permission checks"""
+        
+        # Get user's active organization
+        membership = request.user.organization_memberships.filter(
+            is_active=True
+        ).select_related('organization').first()
+        
+        if not membership:
+            raise HttpError(404, "No active organization found")
+        
+        org = membership.organization
+        
+        # Build response
+        response_data = {
+            "id": org.id,
+            "name": org.name,
+            "company_tagline": org.company_tagline,
+            "email": org.email,
+            "phone": org.phone,
+            "address": org.address,
+            "client_prefix": org.client_prefix,
+            "supplier_prefix": org.supplier_prefix,
+            "employee_prefix": org.employee_prefix,
+            "product_category_prefix": org.product_category_prefix,
+            "product_sub_category_prefix": org.product_sub_category_prefix,
+            "product_prefix": org.product_prefix,
+            "expense_category_prefix": org.expense_category_prefix,
+            "expense_sub_category_prefix": org.expense_sub_category_prefix,
+            "purchase_prefix": org.purchase_prefix,
+            "purchase_return_prefix": org.purchase_return_prefix,
+            "quotation_prefix": org.quotation_prefix,
+            "invoice_prefix": org.invoice_prefix,
+            "invoice_return_prefix": org.invoice_return_prefix,
+            "adjustment_prefix": org.adjustment_prefix,
+            "default_currency": org.default_currency,
+            "default_language": org.default_language,
+            "default_client_slug": org.default_client_slug,
+            "default_account_slug": org.default_account_slug,
+            "default_vat_rate_slug": org.default_vat_rate_slug,
+        }
+        
+        # Add logo URLs if they exist
+        if org.logo:
+            response_data["logo"] = request.build_absolute_uri(org.logo.url)
+        if org.black_logo:
+            response_data["black_logo"] = request.build_absolute_uri(org.black_logo.url)
+        
+        return response_data ->frontend -> api/organizations -> import { DJANGO_API_ENDPOINT } from "@/config/default";
+import { getToken } from "@/lib/auth";
+import { NextResponse } from "next/server";
+import ApiProxy from "../proxy";
+
+const DJANGO_API_SETTINGS_URL = `${DJANGO_API_ENDPOINT}/organizations`;
+
+export async function GET() {
+  const authToken = await getToken();
+  if (!authToken) {
+    return NextResponse.json(
+      { success: false, message: "Unauthorized" },
+      { status: 401 }
+    );
+  }
+
+  const { data, status } = await ApiProxy.get(
+    `${DJANGO_API_SETTINGS_URL}/me`,
+    true,
+    authToken
+  );
+  return NextResponse.json(data, { status });
+}
+ -> "use client"
+
+import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Separator } from "@/components/ui/separator"
+
+export default function OrganizationSettings() {
+  const [loading, setLoading] = useState(false)
+
+  const [form, setForm] = useState({
+    name: "",
+    company_tagline: "",
+    email: "",
+    phone: "",
+    address: "",
+
+    client_prefix: "AC",
+    supplier_prefix: "AS",
+    employee_prefix: "AE",
+    product_category_prefix: "APC",
+    product_sub_category_prefix: "APS",
+    product_prefix: "AP",
+    expense_category_prefix: "AEC",
+    expense_sub_category_prefix: "AES",
+    purchase_prefix: "APP",
+    purchase_return_prefix: "APR",
+    quotation_prefix: "APQ",
+    invoice_prefix: "AI",
+    invoice_return_prefix: "AIR",
+    adjustment_prefix: "AIA",
+
+    default_currency: "KSH",
+    default_language: "en",
+    default_client_slug: "walking-customer",
+    default_account_slug: "cash",
+    default_vat_rate_slug: "vat-0",
+
+    logo: null as File | null,
+    black_logo: null as File | null,
+  })
+
+  const handleChange = (key: string, value: any) => {
+    setForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  useEffect(() => {
+  const loadOrganization = async () => {
+    try {
+      const res = await fetch("/api/organizations")
+
+      if (!res.ok) {
+        throw new Error("Failed to load organization")
+      }
+
+      const data = await res.json()
+
+      setForm((prev) => ({
+        ...prev,
+        ...data, 
+        logo: null,
+        black_logo: null,
+      }))
+    } catch (err) {
+      console.error(err)
+      alert("Unable to load organization settings")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  loadOrganization()
+}, [])
+
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+
+    const payload = new FormData()
+    Object.entries(form).forEach(([key, value]) => {
+      if (value !== null) payload.append(key, value as any)
+    })
+
+    const res = await fetch("/api/organizations/settings", {
+      method: "POST",
+      body: payload,
+    })
+
+    setLoading(false)
+
+    if (!res.ok) {
+      alert("Failed to save organization settings")
+      return
+    }
+
+    alert("Organization settings updated successfully")
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="w-full space-y-10">
+      {/* ================= COMPANY INFO ================= */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Company Information</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="space-y-4">
+            <Label>Company Name</Label>
+            <Input
+              value={form.name}
+              onChange={(e) => handleChange("name", e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-4">
+            <Label>Tagline</Label>
+            <Input
+              value={form.company_tagline}
+              onChange={(e) =>
+                handleChange("company_tagline", e.target.value)
+              }
+            />
+          </div>
+
+          <div className="space-y-4">
+            <Label>Email</Label>
+            <Input
+              type="email"
+              value={form.email}
+              onChange={(e) => handleChange("email", e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-4">
+            <Label>Phone</Label>
+            <Input
+              value={form.phone}
+              onChange={(e) => handleChange("phone", e.target.value)}
+            />
+          </div>
+
+          <div className="md:col-span-3 space-y-4">
+            <Label>Address</Label>
+            <Textarea
+              value={form.address}
+              onChange={(e) => handleChange("address", e.target.value)}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ================= PREFIXES ================= */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Code Prefixes</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {Object.entries({
+            client_prefix: "Client",
+            supplier_prefix: "Supplier",
+            employee_prefix: "Employee",
+            product_category_prefix: "Product Category",
+            product_sub_category_prefix: "Product Sub Category",
+            product_prefix: "Product",
+            expense_category_prefix: "Expense Category",
+            expense_sub_category_prefix: "Expense Sub Category",
+            purchase_prefix: "Purchase",
+            purchase_return_prefix: "Purchase Return",
+            quotation_prefix: "Quotation",
+            invoice_prefix: "Invoice",
+            invoice_return_prefix: "Invoice Return",
+            adjustment_prefix: "Inventory Adjustment",
+          }).map(([key, label]) => (
+            <div key={key} className="space-y-4">
+              <Label>{label}</Label>
+              <Input
+                value={(form as any)[key]}
+                onChange={(e) => handleChange(key, e.target.value)}
+              />
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      {/* ================= DEFAULTS ================= */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Default Settings</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-4 gap-6">
+          <div className="space-y-4">
+            <Label>Currency</Label>
+            <Select
+              value={form.default_currency}
+              onValueChange={(v) =>
+                handleChange("default_currency", v)
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="KSH">KSH</SelectItem>
+                <SelectItem value="USD">USD</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-4">
+            <Label>Language</Label>
+            <Select
+              value={form.default_language}
+              onValueChange={(v) =>
+                handleChange("default_language", v)
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="en">English</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-4">
+            <Label>Default Client</Label>
+            <Input
+              value={form.default_client_slug}
+              onChange={(e) =>
+                handleChange("default_client_slug", e.target.value)
+              }
+            />
+          </div>
+
+          <div className="space-y-4">
+            <Label>Default Account</Label>
+            <Input
+              value={form.default_account_slug}
+              onChange={(e) =>
+                handleChange("default_account_slug", e.target.value)
+              }
+            />
+          </div>
+
+          <div className="space-y-4">
+            <Label>Default VAT Rate</Label>
+            <Input
+              value={form.default_vat_rate_slug}
+              onChange={(e) =>
+                handleChange("default_vat_rate_slug", e.target.value)
+              }
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* ================= BRANDING ================= */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Branding</CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="space-y-4">
+            <Label>White Logo</Label>
+            <Input
+              type="file"
+              accept="image/*"
+              onChange={(e) =>
+                handleChange("logo", e.target.files?.[0] ?? null)
+              }
+            />
+          </div>
+
+          <div className="space-y-4">
+            <Label>Black Logo</Label>
+            <Input
+              type="file"
+              accept="image/*"
+              onChange={(e) =>
+                handleChange("black_logo", e.target.files?.[0] ?? null)
+              }
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Separator />
+
+      <div className="flex justify-end">
+        <Button size="lg" disabled={loading}>
+          {loading ? "Saving..." : "Save Changes"}
+        </Button>
+      </div>
+    </form>
+  )
+}
+ ->  "GET - OrganizationController[get_organization] /api/organizations/me" 403
+Forbidden: /api/organizations/me
+[30/Dec/2025 07:59:16] "GET /api/organizations/me HTTP/1.1" 403 64

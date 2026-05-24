@@ -1,0 +1,959 @@
+
+accounts -> models.py -> from django.contrib.auth.models import AbstractUser
+from django.db import models
+from typing import TypeVar
+from django.contrib.auth.models import UserManager
+from django.core.exceptions import ValidationError
+from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone
+from datetime import timedelta
+import random
+
+
+UserType = TypeVar("UserType", bound="CustomUser")
+
+
+class CustomUserManager(UserManager[UserType]):
+    def create_user(self, username, email, password=None, **extra_fields) -> UserType:
+        if not email:
+            raise ValueError("Email is required")
+
+        email = self.normalize_email(email)
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(
+        self, username, email, password=None, **extra_fields
+    ) -> UserType:
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("is_active", True)
+        return self.create_user(username, email, password, **extra_fields)
+
+
+class CustomUser(AbstractUser):
+    email = models.EmailField(unique=True)
+    name = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+    avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
+    is_developer = models.BooleanField(default=False)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+    failed_login_attempts = models.PositiveIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+
+    def delete(self, *args, **kwargs):
+        if self.is_developer or self.email == getattr(
+            settings, "DEVELOPER_EMAIL", None
+        ):
+            raise ValidationError("Cannot delete the protected developer account.")
+        super().delete(*args, **kwargs)
+
+    def save(self, *args, **kwargs):
+        # Prevent modification of developer account by normal users
+        if self.pk:  # existing user
+            orig = CustomUser.objects.filter(pk=self.pk).first()
+            if orig and orig.is_developer:
+                self.is_superuser = True
+                self.is_staff = True
+                self.is_active = True
+                self.is_developer = True
+        super().save(*args, **kwargs)
+
+    objects: CustomUserManager["CustomUser"] = CustomUserManager()
+
+    USERNAME_FIELD = "username"
+    REQUIRED_FIELDS = ["email"]
+
+    class Meta:
+        db_table = "users"
+
+    # --- Moved here ---
+    def has_permission_to(self, perm: str, organization) -> bool:
+        # Superusers always pass (system / developer accounts)
+        if self.is_superuser:
+            return True
+
+        # Validate permission format: "app_label.codename"
+        try:
+            app_label, codename = perm.split(".", 1)
+        except ValueError:
+            return False
+
+        # Get active membership for this organization
+        try:
+            membership = self.organization_memberships.get(  # type: ignore
+                organization=organization,
+                is_active=True,
+            )
+        except ObjectDoesNotExist:
+            return False
+
+        # Membership exists but no role assigned
+        if membership.role is None:
+            return False
+
+        # Check permission through role
+        return membership.role.permissions.filter(
+            codename=codename,
+            content_type__app_label=app_label,
+        ).exists()
+
+    def get_role(self, organization):
+        membership = (
+            self.organization_memberships.filter(  # type: ignore
+                organization=organization,
+                is_active=True,
+            )
+            .select_related("role")
+            .first()
+        )
+        return membership.role if membership else None
+
+
+# =========================
+# OAuth Providers
+# =========================
+class OAuthProvider(models.Model):
+    PROVIDER_CHOICES = [("google", "Google")]
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="oauth_account"
+    )
+    provider = models.CharField(max_length=50, choices=PROVIDER_CHOICES)
+    provider_user_id = models.CharField(max_length=255)
+    access_token = models.TextField()
+    refresh_token = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    last_synced = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("provider", "provider_user_id")
+
+    def __str__(self):
+        return f"{self.user.username} ({self.provider})"
+
+
+# =========================
+# Password Reset
+# =========================
+def default_expiry():
+    return timezone.now() + timedelta(hours=1)
+
+
+class PasswordReset(models.Model):
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="password_resets"
+    )
+    token_hash = models.CharField(max_length=65, unique=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_used = models.BooleanField(default=False)
+    expires_at = models.DateTimeField(default=default_expiry)
+
+    class Meta:
+        indexes = [models.Index(fields=["token_hash", "user"])]
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.expires_at
+
+    def __str__(self):
+        return f"Reset for {self.user.email}"
+
+
+def email_verification_expiry():
+    return timezone.now() + timedelta(minutes=10)
+
+
+def generate_otp():
+    return f"{random.randint(100000, 999999)}"
+
+
+class EmailVerification(models.Model):
+    user = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="email_verifications",
+    )
+    code = models.CharField(max_length=6)
+    is_used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(default=email_verification_expiry)
+    resend_after = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["user", "code"]),
+            models.Index(fields=["user", "is_used"]),
+        ]
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.expires_at
+        
+class DashboardPermission(models.Model):
+    class Meta:
+        managed = False  
+        default_permissions = ()
+        permissions = [
+            ("view_dashboard", "Can view dashboard"),
+            ("view_analytics", "Can view analytics"),
+        ] 
+ 
+ -> auth.py -> from ninja import Router
+from django.contrib.auth import authenticate
+from ninja_jwt.tokens import RefreshToken
+from django_ratelimit.decorators import ratelimit
+from accounts.schemas import TokenRequestSchema
+from organizations.models import OrganizationUser
+from django.utils import timezone
+from datetime import timedelta
+from accounts.models import CustomUser
+from ninja.errors import HttpError
+
+
+# from accounts.services import resend_otp  # optional
+
+router = Router(tags=["auth"])
+
+MAX_ATTEMPTS = 5
+LOCK_TIME = timedelta(minutes=15)
+
+
+@router.post("/token")
+@ratelimit(key="ip", rate="5/m", block=False)
+def token_pair(request, data: TokenRequestSchema):
+    if getattr(request, "limited", False):
+        raise HttpError(
+            429,
+            f"Too many login attempts. Please wait {LOCK_TIME.total_seconds()//60:.0f} minutes and try again.",
+        )
+
+    #  Resolve user first
+    user = CustomUser.objects.filter(username=data.username).first()
+
+    if user:
+        #  Check lock BEFORE authentication
+        if user.locked_until and user.locked_until > timezone.now():
+            remaining = user.locked_until - timezone.now()
+            minutes = remaining.total_seconds() // 60
+            raise HttpError(
+                403, f"Account locked. Try again in {int(minutes)} minutes."
+            )
+
+    #  Authenticate
+    auth_user = authenticate(
+        username=data.username,
+        password=data.password,
+    )
+
+    #  Invalid credentials
+    if not auth_user:
+        if user:
+            user.failed_login_attempts += 1
+            if user.failed_login_attempts >= MAX_ATTEMPTS:
+                user.locked_until = timezone.now() + LOCK_TIME
+
+            user.save(update_fields=["failed_login_attempts", "locked_until"])
+
+        raise HttpError(401, "Invalid credentials")
+
+    user = auth_user
+
+    #  Email not verified
+    if not user.is_active:
+        user.failed_login_attempts += 1  # type: ignore
+
+        if user.failed_login_attempts >= MAX_ATTEMPTS:  # type: ignore
+            user.locked_until = timezone.now() + LOCK_TIME  # type: ignore
+
+        user.save(update_fields=["failed_login_attempts", "locked_until"])
+
+        # Optional auto resend
+        # resend_otp(user)
+
+        raise HttpError(403, "Email not verified")
+
+    # Successful login → reset counters
+    if user.failed_login_attempts or user.locked_until:  # type: ignore
+        user.failed_login_attempts = 0  # type: ignore
+        user.locked_until = None  # type: ignore
+        user.save(update_fields=["failed_login_attempts", "locked_until"])
+
+    refresh = RefreshToken.for_user(user)
+    access = refresh.access_token  # type: ignore
+
+    # =========================
+    # Resolve ACTIVE organization
+    # =========================
+    org = None
+    org_user = (
+        OrganizationUser.objects.filter(user=user, is_active=True)
+        .select_related("organization", "role")
+        .prefetch_related("role__permissions")
+        .first()
+    )
+
+    roles: list[str] = []
+    permissions: list[str] = []
+
+    if org_user and org_user.role:
+        org = org_user.organization
+        roles = [org_user.role.slug]
+        permissions = list(
+            org_user.role.permissions.values_list("content_type__app_label", "codename")
+        )
+        permissions = [f"{app}.{code}" for app, code in permissions]
+
+    # =========================
+    # Token claims
+    # =========================
+    access["user_id"] = user.id  # type: ignore
+    access["username"] = user.username
+    access["organization_id"] = org.id if org else None  # type: ignore
+    access["roles"] = roles
+    access["permissions"] = permissions
+
+    # =========================
+    # API Response
+    # =========================
+    return 200, {
+        "refresh": str(refresh),
+        "access": str(access),
+        "user": {
+            "id": user.id,  # type: ignore
+            "username": user.username,
+            "avatar": (
+                request.build_absolute_uri(user.avatar.url)  # type: ignore
+                if getattr(user, "avatar", None)
+                else None
+            ),
+        },
+        "organization": (
+            {
+                "id": org.id,  # type: ignore
+                "name": org.name,
+                "logo": (
+                    request.build_absolute_uri(org.logo.url) if org.logo else None
+                ),
+                "black_logo": (
+                    request.build_absolute_uri(org.black_logo.url)
+                    if org.black_logo
+                    else None
+                ),
+            }
+            if org
+            else None
+        ),
+        "roles": roles,
+        "permissions": permissions,
+    }
+
+->email_domains.py -> DISPOSABLE_EMAIL_DOMAINS = {
+    "tempmail.com",
+    "10minutemail.com",
+    "mailinator.com",
+    "guerrillamail.com",
+    "yopmail.com",
+    "trashmail.com",
+    "fakeinbox.com",
+    "temp-mail.org",
+    "getnada.com",
+}
+->utilis.py -> from django.core.exceptions import ValidationError
+from accounts.email_domains import DISPOSABLE_EMAIL_DOMAINS
+from accounts.models import CustomUser
+
+
+def validate_real_email(email: str) -> None:
+    domain = email.split("@")[-1].lower()
+    if domain in DISPOSABLE_EMAIL_DOMAINS:
+        raise ValidationError("Temporary email addresses are not allowed.")
+
+def generate_unique_username(base: str) -> str:
+    username = base
+    counter = 1
+
+    while CustomUser.objects.filter(username=username).exists():
+        username = f"{base}{counter}"
+        counter += 1
+
+    return username
+ -> services.py -> # accounts/services.py
+from typing import Optional
+from datetime import timedelta
+from django.db import transaction
+from django.utils import timezone
+from django.core.mail import send_mail
+from django.conf import settings
+from google.oauth2 import id_token
+from google.auth.transport import requests as google_requests
+from accounts.models import (
+    CustomUser,
+    EmailVerification,
+    OAuthProvider,
+    generate_otp,
+)
+from accounts.utils import generate_unique_username, validate_real_email
+from organizations.services import create_organization_for_owner
+from django.core.exceptions import ValidationError
+from ninja.errors import HttpError
+
+
+@transaction.atomic
+def register_user_with_organization(
+    *,
+    username: str,
+    email: str,
+    password: str,
+    organization_name: Optional[str] = None,
+    name: Optional[str] = None,
+    phone: Optional[str] = None,
+    address: Optional[str] = None,
+) -> dict:
+    validate_real_email(email)
+
+    if CustomUser.objects.filter(email=email).exists():
+        raise ValueError("Email already in use")
+
+    if CustomUser.objects.filter(username=username).exists():
+        raise ValueError("Username already in use")
+
+    user = CustomUser.objects.create_user(
+        username=username,
+        email=email,
+        password=password,
+        name=name or username,
+        phone=phone,
+        address=address,
+        is_active=False,
+    )
+
+    organization = create_organization_for_owner(
+        user=user,
+        org_name=(organization_name or f"{username}'s Organization").strip(),
+    )
+
+    # Remove old unused OTPs
+    EmailVerification.objects.filter(user=user, is_used=False).delete()
+
+    verification = EmailVerification.objects.create(
+        user=user,
+        code=generate_otp(),
+        resend_after=timezone.now() + timedelta(minutes=2),
+    )
+
+    send_mail(
+        subject="Your verification code",
+        message=f"Your verification code is: {verification.code}",
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+
+    return {
+        "user": user,
+        "organization": organization,
+        "role": "owner",
+    }
+
+
+def resend_otp(user: CustomUser) -> None:
+    if user.is_active:
+        return
+    cooldown = timedelta(minutes=2)
+
+    last = (
+        EmailVerification.objects.filter(user=user, is_used=False)
+        .order_by("-created_at")
+        .first()
+    )
+
+    #  Cooldown check
+    if last and last.resend_after and last.resend_after > timezone.now():
+        return
+
+    EmailVerification.objects.filter(user=user, is_used=False).delete()
+
+    verification = EmailVerification.objects.create(
+        user=user,
+        code=generate_otp(),
+        resend_after=timezone.now() + cooldown,
+    )
+
+    send_mail(
+        subject="Your verification code",
+        message=f"Your verification code is: {verification.code}",
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        recipient_list=[user.email],
+        fail_silently=False,
+    )
+
+
+def login_with_google(*, google_token: str) -> CustomUser:
+    try:
+        idinfo = id_token.verify_oauth2_token(
+            google_token,
+            google_requests.Request(),
+            settings.GOOGLE_CLIENT_ID,
+        )
+    except ValueError:
+        raise HttpError(401, "Invalid Google token")
+
+    email = idinfo.get("email")
+    name = idinfo.get("name", "")
+    google_user_id = idinfo.get("sub")
+
+    if not email:
+        raise HttpError(400, "Google account has no email")
+
+    try:
+        validate_real_email(email)
+    except ValidationError:
+        raise HttpError(400, "Temporary or invalid email addresses are not allowed")
+
+    #  Check if OAuth account already exists
+    oauth = (
+        OAuthProvider.objects.filter(
+            provider="google",
+            provider_user_id=google_user_id,
+        )
+        .select_related("user")
+        .first()
+    )
+
+    if oauth:
+        return oauth.user
+
+    #  User exists by email?
+    user = CustomUser.objects.filter(email=email).first()
+
+    if not user:
+        # Create user (email is verified by Google)
+        base_username = email.split("@")[0]
+        username = generate_unique_username(base_username)
+
+        user = CustomUser.objects.create_user(
+            username=username,
+            email=email,
+            password=None,
+            name=name or username,
+            is_active=True,
+        )
+
+        # Create organization
+        create_organization_for_owner(
+            user=user,
+            org_name=f"{user.name}'s Organization",
+        )
+
+    #  Create OAuth record
+    OAuthProvider.objects.create(
+        user=user,
+        provider="google",
+        provider_user_id=google_user_id,
+        access_token=google_token,
+    )
+
+    return user
+
+ -> api.py -> from ninja_extra import api_controller, http_post, http_get
+from accounts.schemas import (
+    EmailVerificationSchema,
+    GoogleLoginSchema,
+    UserRegisterSchema,
+    RegistrationOut,
+)
+from accounts.services import register_user_with_organization
+from ninja.errors import HttpError
+from accounts.models import EmailVerification
+from accounts.services import login_with_google
+from ninja_jwt.tokens import RefreshToken
+from organizations.models import OrganizationUser
+import helpers
+
+
+@api_controller("/accounts", tags=["Accounts"])
+class AccountController:
+
+    @http_post(
+        "/register", response=RegistrationOut, auth=helpers.api_auth_user_or_anon
+    )
+    def register_user(self, request, data: UserRegisterSchema):
+        try:
+            result = register_user_with_organization(
+                username=data.username,
+                email=data.email,
+                password=data.password,
+                organization_name=data.organization_name,
+                name=data.name,
+                phone=data.phone,
+                address=data.address,
+            )
+        except ValueError as e:
+            # Validation / business rule errors
+            raise HttpError(400, str(e))
+
+        user = result["user"]
+        organization = result["organization"]
+
+        return {
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "name": user.name,
+                "phone": user.phone,
+                "address": user.address,
+            },
+            "organization": {
+                "id": organization.id,
+                "name": organization.name,
+                "slug": organization.slug,
+            },
+            "role": result["role"],
+        }
+
+    @http_post("/verify-email", auth=helpers.api_auth_user_or_anon)
+    def verify_email(self, request, data: EmailVerificationSchema):
+        verification = (
+            EmailVerification.objects.select_related("user")
+            .filter(
+                user__email=data.email,
+                code=data.code,
+                is_used=False,
+            )
+            .first()
+        )
+
+        if not verification:
+            raise HttpError(400, "Invalid verification code")
+
+        if verification.is_expired:
+            verification.is_used = True
+            verification.save(update_fields=["is_used"])
+            raise HttpError(400, "Verification code expired")
+
+        user = verification.user
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+
+        verification.is_used = True
+        verification.save(update_fields=["is_used"])
+
+        return {"detail": "Email verified successfully"}
+
+    @http_post("/google-login", auth=helpers.api_auth_user_or_anon)
+    def google_login(self, request, data: GoogleLoginSchema):
+        try:
+            user = login_with_google(google_token=data.token)
+        except HttpError as e:
+            raise e  # already contains status & message
+        except Exception as e:
+            raise HttpError(500, "Google login failed")
+
+        refresh = RefreshToken.for_user(user)
+        access = refresh.access_token  # type: ignore
+
+        org = None
+        roles = []
+        permissions = []
+
+        org_user = (
+            OrganizationUser.objects.filter(user=user, is_active=True)
+            .select_related("organization", "role")
+            .prefetch_related("role__permissions")
+            .first()
+        )
+
+        if org_user and org_user.role:
+            org = org_user.organization
+            roles = [org_user.role.slug]
+            permissions = list(
+                org_user.role.permissions.values_list(
+                    "content_type__app_label", "codename"
+                )
+            )
+            permissions = [f"{app}.{code}" for app, code in permissions]
+
+        access["user_id"] = user.id  # type: ignore
+        access["username"] = user.username
+        access["organization_id"] = org.id if org else None  # type: ignore
+        access["roles"] = roles
+        access["permissions"] = permissions
+
+        return {
+            "access": str(access),
+            "refresh": str(refresh),
+            "user": {
+                "id": user.id,  # type: ignore
+                "username": user.username,
+                "email": user.email,
+                "avatar": user.avatar.url if user.avatar else None,
+            },
+        }
+
+    @http_get("/me", auth=helpers.api_auth_user_required)
+    def me(self, request):
+        user = request.user
+
+        if not user or not user.is_authenticated:
+            return {"authenticated": False}
+
+        org = getattr(request, "organization", None)
+
+        role = None
+        if org:
+            membership = (
+                user.organization_memberships
+                .filter(organization=org, is_active=True)
+                .select_related("role")
+                .first()
+            )
+            if membership and membership.role:
+                role = {
+                    "slug": membership.role.slug,
+                    "name": membership.role.name,
+                }
+
+        return {
+            "authenticated": True,
+            "user": {
+                "id": user.id,
+                "username": user.username,
+                "email": user.email,
+                "avatar": (
+                    request.build_absolute_uri(user.avatar.url)
+                    if user.avatar
+                    else None
+                ),
+            },
+            "organization": (
+                {
+                    "id": org.id,
+                    "name": org.name,
+                    "slug": org.slug,
+                    "logo": (
+                        request.build_absolute_uri(org.logo.url)
+                        if org.logo else None
+                    ),
+                    "black_logo": (
+                        request.build_absolute_uri(org.black_logo.url)
+                        if org.black_logo else None
+                    ),
+                }
+                if org else None
+            ),
+            "role": role,
+        }
+-> organization -> model.py -> from django.db import models
+from django.utils.text import slugify
+
+from roles.models import Role
+
+
+class Organization(models.Model):
+    # --- Basic Info ---
+    name = models.CharField(max_length=255, unique=True)
+    slug = models.SlugField(unique=True, blank=True)  # auto-generated
+    company_tagline = models.CharField(max_length=255, blank=True, null=True)
+    email = models.EmailField(blank=True, null=True)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+
+    # --- Prefixes ---
+    client_prefix = models.CharField(max_length=20, blank=True, null=True)
+    supplier_prefix = models.CharField(max_length=20, blank=True, null=True)
+    employee_prefix = models.CharField(max_length=20, blank=True, null=True)
+    product_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    product_sub_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    product_prefix = models.CharField(max_length=20, blank=True, null=True)
+    expense_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    expense_sub_category_prefix = models.CharField(max_length=20, blank=True, null=True)
+    purchase_prefix = models.CharField(max_length=20, blank=True, null=True)
+    purchase_return_prefix = models.CharField(max_length=20, blank=True, null=True)
+    quotation_prefix = models.CharField(max_length=20, blank=True, null=True)
+    invoice_prefix = models.CharField(max_length=20, blank=True, null=True)
+    invoice_return_prefix = models.CharField(max_length=20, blank=True, null=True)
+    adjustment_prefix = models.CharField(max_length=20, blank=True, null=True)
+
+    # --- Defaults ---
+    default_currency = models.CharField(max_length=10, blank=True, null=True)
+    default_language = models.CharField(max_length=10, default="en")
+    default_client_slug = models.CharField(max_length=255, blank=True, null=True)
+    default_account_slug = models.CharField(max_length=255, blank=True, null=True)
+    default_vat_rate_slug = models.CharField(max_length=255, blank=True, null=True)
+
+    # --- Branding ---
+    logo = models.ImageField(upload_to="organization_logos/", blank=True, null=True)
+    black_logo = models.ImageField(
+        upload_to="organization_logos/", blank=True, null=True
+    )
+
+    # --- System Info ---
+    created_by = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organizations_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Organization"
+        verbose_name_plural = "Organizations"
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        """Auto-generate slug if not provided."""
+        if not self.slug:
+            base = slugify(self.name)
+            slug = base
+            counter = 1
+            while Organization.objects.filter(slug=slug).exists():
+                slug = f"{base}-{counter}"
+                counter += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+
+class OrganizationUser(models.Model):
+    """User membership in an organization with a role."""
+
+    user = models.ForeignKey(
+        "accounts.CustomUser", on_delete=models.CASCADE, related_name="organization_memberships"
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="members"
+    )
+    role = models.ForeignKey(
+        Role, on_delete=models.SET_NULL, null=True, blank=True, related_name="members"
+    )
+    is_active = models.BooleanField(default=True)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user", "organization")
+        verbose_name = "Organization User"
+        verbose_name_plural = "Organization Users"
+
+    def __str__(self):
+        return f"{self.user.name} @ {self.organization.name}"
+-> middleware.py ->  # organizations/middleware.py
+
+from django.utils.deprecation import MiddlewareMixin
+from organizations.models import Organization
+
+
+class OrganizationContextMiddleware(MiddlewareMixin):
+    """
+    Attaches the active organization to request.organization
+    based on the organization_id stored in the JWT.
+    """
+
+    def process_request(self, request):
+        # Default (important to always define it)
+        request.organization = None
+
+        # request.auth is set by ninja-jwt AFTER authentication
+        auth = getattr(request, "auth", None)
+        if not auth:
+            return
+
+        org_id = getattr(auth, "organization_id", None)
+        if not org_id:
+            return
+
+        # Load organization safely
+        request.organization = (
+            Organization.objects
+            .filter(id=org_id, is_active=True)
+            .first()
+        )
+-> services.py -> # organizations/services.py
+
+from django.db import transaction
+from django.contrib.auth.models import Permission
+from organizations.models import Organization, OrganizationUser
+from roles.models import Role
+from accounts.models import CustomUser
+
+
+@transaction.atomic
+def create_organization_for_owner(
+    *,
+    user: CustomUser,
+    org_name: str,
+) -> Organization:
+    """
+    Creates:
+    - Organization
+    - Owner role (if not exists)
+    - Membership linking user as owner
+    """
+
+    # Create organization
+    organization = Organization.objects.create(
+        name=org_name,
+        created_by=user,
+        is_active=True,
+    )
+
+    # Create OWNER role
+    owner_role, created = Role.objects.get_or_create(
+        organization=organization,
+        slug="owner",
+        defaults={
+            "name": "Owner",
+            "is_system": True,
+        },
+    )
+
+    #  Assign ALL permissions to owner
+    if created:
+        owner_role.permissions.set(Permission.objects.all())
+
+    # Create membership
+    OrganizationUser.objects.create(
+        user=user,
+        organization=organization,
+        role=owner_role,
+        is_active=True,
+    )
+
+    return organization
+-> roles -> model.py ->  from django.db import models
+from django.utils.text import slugify
+# Create your models here.
+from django.db import models
+from django.contrib.auth.models import Permission
+
+
+class Role(models.Model):
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="roles"
+    )
+    name = models.CharField(max_length=100)
+    slug = models.SlugField()
+    permissions = models.ManyToManyField(Permission)
+
+    is_system = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("organization", "slug")
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)
+        super().save(*args, **kwargs)
+
+
+    def __str__(self):
+        return f"{self.name} ({self.organization.name})"  ->

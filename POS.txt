@@ -1,0 +1,284 @@
+KB POS 
+
+$user = App\Models\User::where('email', 'superadmin@acculance.com')->first();
+$user->password = Hash::make('trail1234');
+$user->save();
+
+
+
+ACCOUNTS
+
+am creating a project using django and django ninja as a restful api as a backend on the frontend am using nextjs with tsx, shadcn , cookies ,next server and a proxy i want to create a complete Point of Sale system(POS) -> i have done my reserch in my database this are all the table am gonna use
+
+
+accounts
+id
+
+bank_name
+
+branch_name
+
+account_number
+
+slug
+
+date
+
+note
+
+status
+
+created_at
+
+updated_at
+
+created_by
+
+
+account_transactions
+id
+
+reason
+
+slug
+
+amount
+
+Type
+
+cheque_no
+
+receipt_no
+
+transaction_date
+
+note
+
+status
+
+created_at
+
+updated_at
+
+account_id
+
+created_by
+
+
+adjustment_products
+id
+
+type
+
+purchase_price
+
+quantity
+
+created_at
+
+updated_at
+
+adjustment_id
+
+product_id
+
+assets
+id -> name -> slug  -> asset_cost -> depreciation -> depreciation_type ->salvage_value -> useful_life ->daily_depreciation -> note -> image_path -> date -> expire_date -> status -> created_at -> updated_at -> cat_id -> created_by 
+
+
+asset_types
+id ->name -> slug -> note -> status  -> created_at -> updated_at
+
+balance_transfer
+id -> reason -> slug -> amount -> date  -> note -> status -> created_at -> updated_at -> debit_id -> credit_id -> created_by
+
+brands
+id -> name -> slug -> code -> image -> note  -> status -> created_at -> updated_at
+
+clients
+id -> name -> client_id -> slug -> email -> phone -> developer(company_name) -> address -> status -> image_path ->  created_at -> updated_at
+
+currencies
+id -> name -> slug -> code -> symbol -> position -> note -> status ->  created_at -> updated_at
+
+departments
+id -> name -> slug -> note -> status ->  created_at -> updated_at
+
+employees
+id -> name -> emp_id -> slug -> designation -> salary -> commission -> mobile_number -> birth_date -> gender -> blood_group -> religion -> appointment_date -> joining_date -> address -> status -> image_path ->  created_at -> updated_at -> department_id -> user_id 
+
+expenses
+id -> reason -> slug -> date -> note -> status -> image_path -> created_at -> updated_at -> sub_cat_id -> transaction_id -> created_by 
+
+expense_categories
+id -> name -> code -> slug -> note -> status -> created_at -> updated_at 
+
+expense_sub_categories
+id -> name -> code -> slug -> note -> status -> created_at -> updated_at -> exp_id 
+
+inventory_adjustments
+id -> reason -> slug -> code -> date -> note -> status -> created_at -> updated_at ->created_by 
+
+invoices 
+id -> invoice_no -> slug  -> reference -> transport -> discount_type -> discount -> sub_total -> po_reference -> payment_terms -> delivery_place -> invoice_date -> note -> status -> is_paid -> created_at -> updated_at -> client_id -> tax_id ->created_by
+
+invoice_payments 
+id -> slug -> amount -> discount -> date -> note -> status  -> created_at -> updated_at -> invoice_id -> transaction_id -> created_by
+
+invoice_products
+id -> quantity  -> purchase_price -> sale_price -> unit_cost -> tax_amount -> created_at -> updated_at ->  invoice_id  -> product_id 
+
+invoice_returns
+id -> return_no -> reason -> slug -> total_return -> date -> note -> status -> created_at -> updated_at -> invoice_id -> transaction_id -> created_by
+
+invoice_return_products
+id -> sale_price -> purchase_price -> quantity  -> created_at -> updated_at -> return_id -> product_id
+
+loans
+id -> reason -> slug -> reference_no -> loan_type -> interest -> payable -> payment_type -> duration -> date -> note -> status -> is_paid -> image_path -> created_at -> updated_at -> authority_id -> transaction_id -> created_by 
+
+loan_authorities
+id -> name -> slug -> email -> contact_number -> cc_limit -> address -> note -> status -> created_at -> updated_at 
+
+loan_payments
+id -> reference_no -> slug -> amount -> interest -> date -> note -> status -> image_path ->  created_at -> updated_at -> loan_id -> transaction_id -> created_by 
+
+non_invoice_payments
+id -> slug -> amount -> type -> date -> note -> status ->  created_at -> updated_at -> client_id -> transaction_id -> created_by
+
+non_purchase_payments
+id -> slug -> amount -> type -> date -> note -> status ->  created_at -> updated_at -> supplier_id -> transaction_id -> created_by
+
+oauth_providers
+id -> user_id -> provider -> provider_user_id -> access_token -> refresh_token -> created_at -> updated_at
+
+password_resets
+email -> token  -> created_at
+
+payment_methods
+id -> name -> slug -> note ->  status ->  created_at -> updated_at
+
+payrolls
+id -> slug -> salary_month -> deduction_reason -> deduction_amount -> mobile_bill -> food_bill -> bonus -> commission -> advance -> festival_bonus -> travel_allowance -> others -> salary_date -> note -> status -> image_path -> created_at -> updated_at -> employee_id -> transaction_id -> created_by
+
+products
+id -> name -> slug -> code -> model -> barcode_symbology -> tax_type -> purchase_price -> regular_price -> discount -> inventory_count -> alert_qty -> note -> status -> image_path -> created_at -> updated_at -> sub_cat_id -> brand_id -> unit_id -> tax_id
+
+product_categories
+id -> name -> slug -> code -> note -> status -> created_at -> updated_at
+
+product_sub_categories
+id -> name -> slug -> code -> note -> status -> created_at -> updated_at -> cat_id
+
+purchases
+id -> purchase_no -> slug -> discount -> transport -> sub_total -> po_reference -> payment_terms -> po_date -> purchase_date -> note -> status -> is_paid -> created_at -> updated_at -> supplier_id -> tax_id -> created_by
+
+purchase_payments
+id ->  slug -> amount -> discount -> date -> note -> status -> purchase_id -> transaction_id -> created_by -> created_at -> updated_at
+
+purchase_products
+id -> quantity -> purchase_price -> unit_cost -> tax_amount -> created_at -> updated_at -> purchase_id -> product_id
+
+purchase_returns
+id -> reason -> slug -> code -> total_return -> date -> note -> status -> created_at -> updated_at -> purchase_id -> transaction_id -> created_by 
+
+purchase_return_products
+id ->  purchase_price -> quantity -> created_at -> updated_at -> return_id -> product_id  
+
+quotations
+id -> quotation_no -> slug -> reference -> transport -> discount_type -> discount -> total_tax -> sub_total -> po_reference -> payment_terms -> delivery_place -> quotation_date -> note -> status -> created_at -> updated_at -> client_id -> tax_id  -> created_by 
+
+
+quotation_products
+id -> quantity -> purchase_price -> sale_price -> unit_cost -> tax_amount -> created_at -> updated_at ->quotation_id  -> product_id 
+
+roles
+id -> name -> slug ->  created_at -> updated_at
+
+role_permission
+role_id -> permission_id 
+
+salary_increments
+id -> reason -> slug ->  increment_amount ->  increment_date -> note -> status -> created_at -> updated_at -> employee_id -> created_by 
+
+suppliers
+id -> name -> slug -> supplier_id -> email -> phone -> company_name -> address -> status -> image_path -> created_at -> updated_at  
+
+units
+id -> name -> slug -> code -> note  -> status -> created_at -> updated_at
+
+user_permission
+user_id -> permission_id 
+
+user_role
+user_id -> role_id 
+
+
+
+
+OFFICIALLY STARTING POINT OF SALE  PROJECT -> DATE:  30 Sep 2025
+
+PROJECT SETUP
+
+Django Setup
+You go to files and save the workspace 
+you create a virtual enviroment -> python3 -m venv venv
+you activate the virtual enviroment -> source venv/bin/activate
+you install django and django-ninja -> pip install django django-ninja
+you add a file in the parents folder and call it requirements.txt anything you install you add it here
+you create a source folder called src you place everything their 
+you create the first start project the main project -> django-admin startproject possystem .
+you then install rav in your system its a terminal tool -> pip install rav
+in the root you add rav.yaml file  - > in your git file you will find the code
+you create .gitignore -> in your git file you will find the code
+you add decouple for .env 
+to avoid errors in your workspace-> setting.json you add -> {
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "python.defaultInterpreterPath": "/home/mrchego/Documents/NEXTPYTHON/POS SYSTEM/django_pos_backend/venv/bin/python",
+    "pylint.args": [
+      "--rcfile=.pylintrc"
+    ],
+    "pylint.enabled": true,
+    "flake8.enabled": true,
+    "flake8.args": [
+      "--max-line-length=120"
+    ],
+  }
+}
+you print a secret key -> python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+intergrate email -> https://www.youtube.com/watch?v=iGPPhzhXBFg&t=1s
+if using mysql db you should install -> mysqlclient
+.env should be properly formated
+you create in the src folder a folder called helpers it helps with authentication
+intergrate api.py in the possytem folder -> initialize NinjaExtraApi
+create startapp accounts implement model.py then run migrations
+intergrate admin.py
+implented schemas.py in accouts
+add it in the possystem -> api.py 
+update the url.py in the  possystem 
+
+
+
+Nextjs  Setup
+you install the app ->pnpm dlx create-next-app@latest
+you commit to git
+
+implement shadcn
+
+implement cookies
+implement auth provider
+implement layout.tsx
+add toast
+implement fetcher.ts
+add GoogleButton in the components 
+in the src app/api add it then add google-btn in the route.ts
+implement login
+
+
+
+

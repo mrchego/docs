@@ -1,0 +1,305 @@
+this is organization model.py -> from django.db import models
+from django.utils.text import slugify
+
+from roles.models import Role
+
+
+class Organization(models.Model):
+    # --- Basic Info ---
+    name = models.CharField(max_length=255, unique=True)
+    slug = models.SlugField(unique=True, blank=True)  # auto-generated
+    company_tagline = models.CharField(max_length=255, blank=True, null=True)
+    email = models.EmailField(blank=True, null=True)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+
+    # --- Prefixes ---
+    client_prefix = models.CharField(max_length=20, default="AC")
+    supplier_prefix = models.CharField(max_length=20, default="AS")
+    employee_prefix = models.CharField(max_length=20, default="AE")
+    product_category_prefix = models.CharField(max_length=20, default="APC")
+    product_sub_category_prefix = models.CharField(max_length=20, default="APS")
+    product_prefix = models.CharField(max_length=20, default="AP")
+    expense_category_prefix = models.CharField(max_length=20, default="AEC")
+    expense_sub_category_prefix = models.CharField(max_length=20, default="AES")
+    purchase_prefix = models.CharField(max_length=20, default="APP")
+    purchase_return_prefix = models.CharField(max_length=20, default="APR")
+    quotation_prefix = models.CharField(max_length=20, default="APQ")
+    invoice_prefix = models.CharField(max_length=20, default="AI")
+    invoice_return_prefix = models.CharField(max_length=20, default="AIR")
+    adjustment_prefix = models.CharField(max_length=20, default="AIA")
+
+    # --- Defaults ---
+    default_currency = models.CharField(max_length=10, default="KSH")
+    default_language = models.CharField(max_length=10, default="en")
+    default_client_slug = models.CharField(max_length=255, default="walking-customer")
+    default_account_slug = models.CharField(max_length=255, default="cash")
+    default_vat_rate_slug = models.CharField(max_length=255, default="vat-0")
+    # --- Branding ---
+    logo = models.ImageField(upload_to="organization_logos/", blank=True, null=True)
+    black_logo = models.ImageField(
+        upload_to="organization_logos/", blank=True, null=True
+    )
+
+    # --- System Info ---
+    created_by = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="organizations_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "Organization"
+        verbose_name_plural = "Organizations"
+        permissions = [
+            ("can_view_organization", "Can view organization"),
+            ("can_update_organization", "Can update organization"),
+            ("can_update_organization_logo", "Can update organization logo"),
+            ("can_update_organization_settings", "Can update organization settings"),
+            ("can_export_organization", "Can export organization"),
+            ("can_print_organization", "Can print organization"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        """Auto-generate slug if not provided."""
+        if not self.slug:
+            base = slugify(self.name)
+            slug = base
+            counter = 1
+            while Organization.objects.filter(slug=slug).exists():
+                slug = f"{base}-{counter}"
+                counter += 1
+            self.slug = slug
+        super().save(*args, **kwargs)
+
+
+class OrganizationUser(models.Model):
+    """User membership in an organization with a role."""
+
+    user = models.ForeignKey(
+        "accounts.CustomUser",
+        on_delete=models.CASCADE,
+        related_name="organization_memberships",
+    )
+    organization = models.ForeignKey(
+        Organization, on_delete=models.CASCADE, related_name="members"
+    )
+    role = models.ForeignKey(
+        Role, on_delete=models.SET_NULL, null=True, blank=True, related_name="members"
+    )
+    is_active = models.BooleanField(default=True)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("user", "organization")
+        verbose_name = "Organization User"
+        verbose_name_plural = "Organization Users"
+
+    def __str__(self):
+        return f"{self.user.name} @ {self.organization.name}"
+-> middeware.py -> # middleware/organization.py
+from django.utils.deprecation import MiddlewareMixin
+from ninja_jwt.authentication import JWTAuth
+from organizations.models import Organization
+import logging
+
+logger = logging.getLogger(__name__)
+
+class OrganizationContextMiddleware(MiddlewareMixin):
+    def process_request(self, request):
+        # Log for debugging
+        logger.debug(f"OrganizationMiddleware: Processing request for user {request.user}")
+        
+        # Check if user is authenticated
+        if not request.user.is_authenticated:
+            logger.debug("OrganizationMiddleware: User not authenticated")
+            return
+        
+        # Try to get organization from JWT token
+        auth_header = request.headers.get('Authorization', '')
+        
+        if auth_header.startswith('Bearer '):
+            try:
+                token = auth_header.split(' ')[1]
+                from ninja_jwt.tokens import AccessToken
+                decoded = AccessToken(token)
+                
+                org_id = decoded.get('organization_id')
+                logger.debug(f"OrganizationMiddleware: Got org_id from token: {org_id}")
+                
+                if org_id:
+                    org = Organization.objects.filter(id=org_id).first()
+                    if org:
+                        request.organization = org
+                        logger.debug(f"OrganizationMiddleware: Set organization from token: {org.name}")
+                        return
+            except Exception as e:
+                logger.error(f"OrganizationMiddleware: Error decoding token: {e}")
+                pass
+        
+        # Fallback: Try to get from user's active organization
+        logger.debug("OrganizationMiddleware: Trying to get organization from user memberships")
+        membership = request.user.organization_memberships.filter(
+            is_active=True
+        ).select_related('organization').first()
+        
+        if membership:
+            request.organization = membership.organization
+            logger.debug(f"OrganizationMiddleware: Set organization from membership: {membership.organization.name}")
+        else:
+            logger.debug("OrganizationMiddleware: No active organization membership found") ->services.py -> # organizations/services.py - UPDATE THIS
+from django.db import transaction
+from django.contrib.auth.models import Permission
+from organizations.models import Organization, OrganizationUser
+from roles.models import Role
+from accounts.models import CustomUser
+from django.contrib.contenttypes.models import ContentType
+
+
+@transaction.atomic
+def create_organization_for_owner(
+    *,
+    user: CustomUser,
+    org_name: str,
+) -> Organization:
+    """
+    Creates:
+    - Organization
+    - Owner role (if not exists)
+    - Membership linking user as owner
+    """
+
+    # Create organization
+    organization = Organization.objects.create(
+        name=org_name,
+        created_by=user,
+        is_active=True,
+    )
+
+    # Create or get OWNER role
+    owner_role, created = Role.objects.get_or_create(
+        organization=organization,
+        slug="owner",
+        defaults={
+            "name": "Owner",
+            "is_system": True,
+        },
+    )
+
+    # ALWAYS assign ALL permissions to owner (not just when created)
+    org_ct = ContentType.objects.get(
+        app_label="organizations",
+        model="organization",
+    )
+    
+    # Get all permissions for Organization model
+    all_perms = Permission.objects.filter(content_type=org_ct)
+    
+    # Clear existing permissions and add all new ones
+    owner_role.permissions.clear()
+    owner_role.permissions.add(*all_perms)
+    
+    print(f"DEBUG: Assigned {all_perms.count()} permissions to Owner role")
+
+    # Create membership
+    OrganizationUser.objects.create(
+        user=user,
+        organization=organization,
+        role=owner_role,
+        is_active=True,
+    )
+
+    return organization  -> schemas.py -> # organizations/schemas.py
+
+from ninja import Schema
+from typing import Optional, List
+
+
+# -------------------------
+# Output Schema
+# -------------------------
+class OrganizationOutSchema(Schema):
+    id: int
+    name: str
+    company_tagline: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+
+    # Prefixes
+    client_prefix: str
+    supplier_prefix: str
+    employee_prefix: str
+    product_category_prefix: str
+    product_sub_category_prefix: str
+    product_prefix: str
+    expense_category_prefix: str
+    expense_sub_category_prefix: str
+    purchase_prefix: str
+    purchase_return_prefix: str
+    quotation_prefix: str
+    invoice_prefix: str
+    invoice_return_prefix: str
+    adjustment_prefix: str
+
+    # Defaults
+    default_currency: str
+    default_language: str
+    default_client_slug: str
+    default_account_slug: str
+    default_vat_rate_slug: str
+
+    # Branding
+    logo: Optional[str] = None
+    black_logo: Optional[str] = None
+
+
+# -------------------------
+# Update Schema
+# -------------------------
+class OrganizationUpdateSchema(Schema):
+    # Basic Info
+    name: Optional[str] = None
+    company_tagline: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    address: Optional[str] = None
+
+    # Prefixes
+    client_prefix: Optional[str] = None
+    supplier_prefix: Optional[str] = None
+    employee_prefix: Optional[str] = None
+    product_category_prefix: Optional[str] = None
+    product_sub_category_prefix: Optional[str] = None
+    product_prefix: Optional[str] = None
+    expense_category_prefix: Optional[str] = None
+    expense_sub_category_prefix: Optional[str] = None
+    purchase_prefix: Optional[str] = None
+    purchase_return_prefix: Optional[str] = None
+    quotation_prefix: Optional[str] = None
+    invoice_prefix: Optional[str] = None
+    invoice_return_prefix: Optional[str] = None
+    adjustment_prefix: Optional[str] = None
+
+    # Defaults
+    default_currency: Optional[str] = None
+    default_language: Optional[str] = None
+    default_client_slug: Optional[str] = None
+    default_account_slug: Optional[str] = None
+    default_vat_rate_slug: Optional[str] = None
+
+
+class OrganizationBulkExportSchema(Schema):
+    ids: List[int]
+
+
+class BulkOrganizationPrintSchema(Schema):
+    department_ids: List[int]
+

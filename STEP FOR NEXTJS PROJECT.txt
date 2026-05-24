@@ -1,0 +1,24 @@
+STEP FOR NEXTJS PROJECT
+
+pnpm create next-app@latest 
+lib/clientAuth.ts
+lib/authClient.ts
+provider/authProvider
+provider/sessionProvider
+pnpm dlx shadcn@latest init 
+pnpm add next-themes
+pnpm dlx shadcn@latest add button
+pnpm dlx shadcn@latest add dropdown-menu
+pnpm dlx shadcn@latest add card
+pnpm dlx shadcn@latest add field
+pnpm dlx shadcn@latest add input
+components/phone-field
+pnpm dlx shadcn@latest add select
+google-login-button
+auth/login-form
+api/forgot-password
+forgot-password
+api/forgot-username
+forgot-username
+verify-email
+lib/auth

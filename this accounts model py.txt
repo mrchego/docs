@@ -1,0 +1,393 @@
+this accounts -> model.py -> from django.contrib.auth.models import AbstractUser
+from django.db import models
+from typing import TypeVar
+from django.contrib.auth.models import UserManager
+from django.core.exceptions import ValidationError
+from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist
+from django.utils import timezone
+from datetime import timedelta
+
+
+UserType = TypeVar("UserType", bound="CustomUser")
+
+
+class CustomUserManager(UserManager[UserType]):
+    def create_user(self, username, email, password=None, **extra_fields) -> UserType:
+        if not email:
+            raise ValueError("Email is required")
+
+        email = self.normalize_email(email)
+        user = self.model(username=username, email=email, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(
+        self, username, email, password=None, **extra_fields
+    ) -> UserType:
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("is_active", True)
+        return self.create_user(username, email, password, **extra_fields)
+
+
+class CustomUser(AbstractUser):
+    email = models.EmailField(unique=True)
+    name = models.CharField(max_length=50)
+    is_active = models.BooleanField(default=True)
+    avatar = models.ImageField(upload_to="avatars/", blank=True, null=True)
+    is_developer = models.BooleanField(default=False)
+    phone = models.CharField(max_length=20, blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+
+    def delete(self, *args, **kwargs):
+        if self.is_developer or self.email == getattr(
+            settings, "DEVELOPER_EMAIL", None
+        ):
+            raise ValidationError("Cannot delete the protected developer account.")
+        super().delete(*args, **kwargs)
+
+    def save(self, *args, **kwargs):
+        # Prevent modification of developer account by normal users
+        if self.pk:  # existing user
+            orig = CustomUser.objects.filter(pk=self.pk).first()
+            if orig and orig.is_developer:
+                self.is_superuser = True
+                self.is_staff = True
+                self.is_active = True
+                self.is_developer = True
+        super().save(*args, **kwargs)
+
+    objects: CustomUserManager["CustomUser"] = CustomUserManager()
+
+    USERNAME_FIELD = "username"
+    REQUIRED_FIELDS = ["email"]
+
+    class Meta:
+        db_table = "users"
+
+    # --- Moved here ---
+    def has_permission_to(self, perm: str, organization) -> bool:
+        # Superusers always pass (system / developer accounts)
+        if self.is_superuser:
+            return True
+
+        # Validate permission format: "app_label.codename"
+        try:
+            app_label, codename = perm.split(".", 1)
+        except ValueError:
+            return False
+
+        # Get active membership for this organization
+        try:
+            membership = self.organization_memberships.get(  # type: ignore
+                organization=organization,
+                is_active=True,
+            )
+        except ObjectDoesNotExist:
+            return False
+
+        # Membership exists but no role assigned
+        if membership.role is None:
+            return False
+
+        # Check permission through role
+        return membership.role.permissions.filter(
+            codename=codename,
+            content_type__app_label=app_label,
+        ).exists()
+
+    def get_role(self, organization):
+        membership = (
+            self.organization_memberships.filter(  # type: ignore
+                organization=organization,
+                is_active=True,
+            )
+            .select_related("role")
+            .first()
+        )
+        return membership.role if membership else None
+
+
+# =========================
+# OAuth Providers
+# =========================
+class OAuthProvider(models.Model):
+    PROVIDER_CHOICES = [("google", "Google")]
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="oauth_account"
+    )
+    provider = models.CharField(max_length=50, choices=PROVIDER_CHOICES)
+    provider_user_id = models.CharField(max_length=255)
+    access_token = models.TextField()
+    refresh_token = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    last_synced = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ("provider", "provider_user_id")
+
+    def __str__(self):
+        return f"{self.user.username} ({self.provider})"
+
+
+# =========================
+# Password Reset
+# =========================
+def default_expiry():
+    return timezone.now() + timedelta(hours=1)
+
+
+class PasswordReset(models.Model):
+    user = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="password_resets"
+    )
+    token_hash = models.CharField(max_length=65, unique=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    is_used = models.BooleanField(default=False)
+    expires_at = models.DateTimeField(default=default_expiry)
+
+    class Meta:
+        indexes = [models.Index(fields=["token_hash", "user"])]
+
+    @property
+    def is_expired(self):
+        return timezone.now() > self.expires_at
+
+    def __str__(self):
+        return f"Reset for {self.user.email}"
+-> permissions.py -> from django.http import HttpRequest
+from accounts.models import CustomUser
+from ninja_extra import permissions
+
+class HasOrgPermission(permissions.BasePermission):
+    def __init__(self, perm: str):
+        self.perm = perm
+
+    def has_permission(self, request: HttpRequest, controller) -> bool:
+        # Cast user to CustomUser for type checking
+        user = request.user
+        if not isinstance(user, CustomUser):
+            return False
+
+        # Access organization safely
+        org = getattr(request, "organization", None)
+        if not org:
+            return False
+
+        return user.is_authenticated and user.has_permission_to(self.perm, org)
+->auth.py -> # accounts/auth.py
+
+from ninja import Router
+from django.contrib.auth import authenticate
+from ninja_jwt.tokens import RefreshToken
+from organizations.models import OrganizationUser
+
+router = Router(tags=["auth"])
+
+
+@router.post("/token")
+def token_pair(request, data):
+    user = authenticate(
+        username=data.username,
+        password=data.password,
+    )
+
+    if not user or not user.is_active:
+        return 401, {"error": "Invalid credentials"}
+
+    refresh = RefreshToken.for_user(user)
+    access = refresh.access_token # type: ignore
+
+    # =========================
+    # Resolve ACTIVE organization
+    # =========================
+    org = None
+    org_user = (
+        OrganizationUser.objects
+        .filter(user=user, is_active=True)
+        .select_related("organization", "role")
+        .prefetch_related("role__permissions")
+        .first()
+    )
+
+    roles: list[str] = []
+    permissions: list[str] = []
+
+    if org_user:
+        org = org_user.organization
+
+        if org_user.role:
+            roles = [org_user.role.slug]
+            permissions = list(
+                org_user.role.permissions.values_list("codename", flat=True)
+            )
+
+    # =========================
+    # Token claims (CONTEXT ONLY)
+    # =========================
+    access["user_id"] = user.id # type: ignore
+    access["username"] = user.username
+    access["organization_id"] = org.id if org else None # type: ignore
+    access["roles"] = roles
+    access["permissions"] = permissions
+
+    # =========================
+    # API Response
+    # =========================
+    return 200, {
+        "refresh": str(refresh),
+        "access": str(access),
+        "user": {
+            "id": user.id, # type: ignore
+            "username": user.username,
+            "avatar": (
+                request.build_absolute_uri(user.avatar.url) # type: ignore
+                if user.avatar # type: ignore
+                else None
+            ),
+        },
+        "organization": (
+            {
+                "id": org.id, # type: ignore
+                "name": org.name,
+                "logo": (
+                    request.build_absolute_uri(org.logo.url)
+                    if org.logo
+                    else None
+                ),
+                "black_logo": (
+                    request.build_absolute_uri(org.black_logo.url)
+                    if org.black_logo
+                    else None
+                ),
+            }
+            if org
+            else None
+        ),
+        "roles": roles,
+        "permissions": permissions,
+    }
+-> organizations -> model -> # accounts/auth.py
+
+from ninja import Router
+from django.contrib.auth import authenticate
+from ninja_jwt.tokens import RefreshToken
+from organizations.models import OrganizationUser
+
+router = Router(tags=["auth"])
+
+
+@router.post("/token")
+def token_pair(request, data):
+    user = authenticate(
+        username=data.username,
+        password=data.password,
+    )
+
+    if not user or not user.is_active:
+        return 401, {"error": "Invalid credentials"}
+
+    refresh = RefreshToken.for_user(user)
+    access = refresh.access_token # type: ignore
+
+    # =========================
+    # Resolve ACTIVE organization
+    # =========================
+    org = None
+    org_user = (
+        OrganizationUser.objects
+        .filter(user=user, is_active=True)
+        .select_related("organization", "role")
+        .prefetch_related("role__permissions")
+        .first()
+    )
+
+    roles: list[str] = []
+    permissions: list[str] = []
+
+    if org_user:
+        org = org_user.organization
+
+        if org_user.role:
+            roles = [org_user.role.slug]
+            permissions = list(
+                org_user.role.permissions.values_list("codename", flat=True)
+            )
+
+    # =========================
+    # Token claims (CONTEXT ONLY)
+    # =========================
+    access["user_id"] = user.id # type: ignore
+    access["username"] = user.username
+    access["organization_id"] = org.id if org else None # type: ignore
+    access["roles"] = roles
+    access["permissions"] = permissions
+
+    # =========================
+    # API Response
+    # =========================
+    return 200, {
+        "refresh": str(refresh),
+        "access": str(access),
+        "user": {
+            "id": user.id, # type: ignore
+            "username": user.username,
+            "avatar": (
+                request.build_absolute_uri(user.avatar.url) # type: ignore
+                if user.avatar # type: ignore
+                else None
+            ),
+        },
+        "organization": (
+            {
+                "id": org.id, # type: ignore
+                "name": org.name,
+                "logo": (
+                    request.build_absolute_uri(org.logo.url)
+                    if org.logo
+                    else None
+                ),
+                "black_logo": (
+                    request.build_absolute_uri(org.black_logo.url)
+                    if org.black_logo
+                    else None
+                ),
+            }
+            if org
+            else None
+        ),
+        "roles": roles,
+        "permissions": permissions,
+    }
+->roles model.py ->from django.db import models
+from django.utils.text import slugify
+# Create your models here.
+from django.db import models
+from django.contrib.auth.models import Permission
+
+
+class Role(models.Model):
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="roles"
+    )
+    name = models.CharField(max_length=100)
+    slug = models.SlugField()
+    permissions = models.ManyToManyField(Permission)
+
+    is_system = models.BooleanField(default=False)
+
+    class Meta:
+        unique_together = ("organization", "slug")
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = slugify(self.name)
+        super().save(*args, **kwargs)
+
+
+    def __str__(self):
+        return f"{self.name} ({self.organization.name})"
+

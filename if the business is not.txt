@@ -1,0 +1,211 @@
+if the business is not flowing their i something you are not doing right you as a person -> the business does not have brains you have brains 
+what you do you analyze the whole situation why does it not work find the problem and fix it  -> mainly their is something you need to learn thats why it has failed do deep research
+first heighlight the problem and become solution you will make money
+dont come in on your own aspect view view others aspect view also
+
+
+
+
+const selectedIds = Object.keys(rowSelection).map(Number); 
+async function handleBulkDelete(selectedIds: number[]) {
+  try {
+    const token = getClientToken();
+    const { data, status } = await bulkDeleteWaitlists(selectedIds, token);
+    if (status === 200 && (data as any).success) {
+      toast.success(`Deleted ${(data as any).deleted} waitlists`);
+    } else {
+      toast.error("Failed to delete waitlists");
+    }
+  } catch (err) {
+    console.error(err);
+    toast.error("Error deleting waitlists");
+  }
+}
+
+async function handleBulkExport(selectedIds: number[]) {
+  try {
+    const token = getClientToken();
+    const { data, status } = await bulkExportWaitlists(selectedIds, token);
+    if (status === 200 && data instanceof Blob) {
+      const blob = new Blob([data], { type: "text/csv" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "waitlists.csv";
+      link.click();
+      link.remove();
+    } else {
+      toast.error("Failed to export waitlists");
+    }
+  } catch (err) {
+    console.error(err);
+    toast.error("Error exporting waitlists");
+  }
+}
+
+
+
+// src/lib/ApiProxy.ts
+import {  DJANGO_BASE_URL } from "@/config/default";
+
+const DJANGO_API_WAITLISTS_URL = `${DJANGO_BASE_URL}`;
+
+export default class ApiProxy {
+  static async getHeaders(
+    requireAuth: boolean,
+    myAuthToken?: string
+  ): Promise<Record<string, string>> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    };
+
+    if (requireAuth && myAuthToken) {
+      headers["Authorization"] = `Bearer ${myAuthToken}`;
+    }
+
+    return headers;
+  }
+
+  static async handleFetch<TResponse>(
+    endpoint: string,
+    requestOption: RequestInit
+  ): Promise<{ data: TResponse | unknown; status: number }> {
+    let data: TResponse | unknown = {};
+    let status = 500;
+
+    try {
+      const response = await fetch(endpoint, requestOption);
+      const contentType = response.headers.get("content-type");
+
+      if (contentType?.includes("application/json")) {
+        data = await response.json();
+      } else {
+        data = await response.blob(); // for CSV, files, etc.
+      }
+
+      status = response.status;
+    } catch (error) {
+      data = { message: "cannot reach API Server", error };
+      status = 500;
+    }
+
+    return { data, status };
+  }
+
+  static async post<TRequest, TResponse>(
+    endpoint: string,
+    object: TRequest,
+    requireAuth: boolean,
+    myAuthToken?: string
+  ): Promise<{ data: TResponse | unknown; status: number }> {
+    const jsonData = JSON.stringify(object);
+    const headers = await ApiProxy.getHeaders(requireAuth, myAuthToken);
+
+    const requestOption: RequestInit = {
+      method: "POST",
+      headers,
+      body: jsonData,
+      credentials: "include",
+    };
+
+    return ApiProxy.handleFetch<TResponse>(endpoint, requestOption);
+  }
+
+  static async put<TRequest, TResponse>(
+    endpoint: string,
+    object: TRequest,
+    requireAuth: boolean,
+    myAuthToken?: string
+  ): Promise<{ data: TResponse | unknown; status: number }> {
+    const jsonData = JSON.stringify(object);
+    const headers = await ApiProxy.getHeaders(requireAuth, myAuthToken);
+
+    const requestOption: RequestInit = {
+      method: "PUT",
+      headers,
+      body: jsonData,
+      credentials: "include",
+    };
+
+    return ApiProxy.handleFetch<TResponse>(endpoint, requestOption);
+  }
+
+  static async get<TResponse>(
+    endpoint: string,
+    requireAuth: boolean,
+    myAuthToken?: string
+  ): Promise<{ data: TResponse | unknown; status: number }> {
+    const headers = await ApiProxy.getHeaders(requireAuth, myAuthToken);
+
+    const requestOption: RequestInit = {
+      method: "GET",
+      headers,
+      credentials: "include",
+    };
+
+    return ApiProxy.handleFetch<TResponse>(endpoint, requestOption);
+  }
+
+  static async delete<TResponse>(
+    endpoint: string,
+    requireAuth: boolean,
+    myAuthToken?: string
+  ): Promise<{ data: TResponse | unknown; status: number }> {
+    const headers = await ApiProxy.getHeaders(requireAuth, myAuthToken);
+
+    const requestOption: RequestInit = {
+      method: "DELETE",
+      headers,
+      credentials: "include",
+    };
+
+    return ApiProxy.handleFetch<TResponse>(endpoint, requestOption);
+  }
+}
+
+// ✅ Export endpoints helpers
+export async function bulkDeleteWaitlists(ids: number[], myAuthToken?: string) {
+  return ApiProxy.post<{ ids: number[] }, { success: boolean; deleted: number }>(
+    `${DJANGO_API_WAITLISTS_URL}/bulk-delete`,
+    { ids },
+    true,
+    myAuthToken
+  );
+}
+
+export async function bulkExportWaitlists(ids: number[], myAuthToken?: string) {
+  return ApiProxy.post<{ ids: number[] }, Blob>(
+    `${DJANGO_API_WAITLISTS_URL}/export/all`,
+    { ids },
+    true,
+    myAuthToken
+  );
+}
+
+// src/lib/clientAuth.ts
+import Cookies from "js-cookie";
+
+const TOKEN_NAME = "auth-token";
+
+export function getClientToken(): string | undefined {
+  return Cookies.get(TOKEN_NAME);
+}
+
+export function setClientToken(token: string, maxAgeSeconds: number = 3600) {
+  Cookies.set(TOKEN_NAME, token, { expires: maxAgeSeconds / 86400 });
+}
+
+export function clearClientToken() {
+  Cookies.remove(TOKEN_NAME);
+}
+
+
+// src/lib/serverAuth.ts
+import { cookies } from "next/headers";
+
+const TOKEN_NAME = "auth-token";
+
+export async function getServerToken(): Promise<string | undefined> {
+  return (await cookies()).get(TOKEN_NAME)?.value;
+}
+
